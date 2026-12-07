@@ -8,14 +8,17 @@ enum class JobStatus {
     CANCELED,
 }
 
-/** 一次分离任务。持久化与引擎接入后续补齐。 */
+/** 一次分离任务。 */
 data class SeparationJob(
     val id: String,
-    val audioName: String,
-    val durationSec: Float,
+    val audio: AudioSource,
     val modelId: String,
     val status: JobStatus,
     val progress: Float = 0f,
+    val stems: List<StemResult> = emptyList(),
     val createdAt: Long = System.currentTimeMillis(),
     val error: String? = null,
-)
+) {
+    val isActive: Boolean
+        get() = status == JobStatus.QUEUED || status == JobStatus.PROCESSING
+}

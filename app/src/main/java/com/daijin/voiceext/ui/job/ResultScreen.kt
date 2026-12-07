@@ -16,12 +16,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.daijin.voiceext.core.model.SeparationJob
+import com.daijin.voiceext.core.model.StemKeys
 import com.daijin.voiceext.core.theme.StemInstrumental
+import com.daijin.voiceext.core.theme.StemOther
 import com.daijin.voiceext.core.theme.StemVocals
 
 @Composable
 fun ResultScreen(
+    job: SeparationJob,
     onBack: () -> Unit,
 ) {
     Column(
@@ -37,8 +42,9 @@ fun ResultScreen(
             modifier = Modifier.padding(top = 20.dp),
         )
 
-        StemRow(title = "人声", tint = StemVocals)
-        StemRow(title = "伴奏", tint = StemInstrumental)
+        job.stems.forEach { stem ->
+            StemRow(label = stem.label, tint = stemColor(stem.key))
+        }
 
         Row(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -47,7 +53,10 @@ fun ResultScreen(
             OutlinedButton(onClick = onBack, modifier = Modifier.weight(1f)) {
                 Text("返回")
             }
-            Button(onClick = { /* TODO: 导出分轨 */ }, modifier = Modifier.weight(1f)) {
+            Button(
+                onClick = { /* TODO: 导出分轨到用户目录 */ },
+                modifier = Modifier.weight(1f),
+            ) {
                 Text("导出分轨")
             }
         }
@@ -55,7 +64,7 @@ fun ResultScreen(
 }
 
 @Composable
-private fun StemRow(title: String, tint: androidx.compose.ui.graphics.Color) {
+private fun StemRow(label: String, tint: Color) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -63,21 +72,23 @@ private fun StemRow(title: String, tint: androidx.compose.ui.graphics.Color) {
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = title,
+                    label,
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = "试听与导出",
+                    "试听与导出",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Icon(
-                Icons.Filled.PlayArrow,
-                contentDescription = "试听",
-                tint = tint,
-            )
+            Icon(Icons.Filled.PlayArrow, contentDescription = "试听", tint = tint)
         }
     }
+}
+
+private fun stemColor(key: String): Color = when (key) {
+    StemKeys.VOCALS -> StemVocals
+    StemKeys.INSTRUMENTAL -> StemInstrumental
+    else -> StemOther
 }

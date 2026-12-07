@@ -12,23 +12,21 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.daijin.voiceext.core.model.AudioSource
 import com.daijin.voiceext.core.model.CatalogModels
 import com.daijin.voiceext.core.ui.OptionChip
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NewJobSheet(
+    audio: AudioSource?,
+    selectedModelId: String,
+    onSelectModel: (String) -> Unit,
     onDismiss: () -> Unit,
-    onConfirm: (modelId: String) -> Unit,
+    onConfirm: () -> Unit,
 ) {
-    var selectedModel by remember { mutableStateOf(CatalogModels.all.first().id) }
-
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
@@ -41,9 +39,11 @@ fun NewJobSheet(
                 color = MaterialTheme.colorScheme.onSurface,
             )
 
-            // 音频选择占位：后续接 SAF 选择器
             Text(
-                text = "音频：未选择",
+                text = audio?.let {
+                    val sec = if (it.durationSec > 0) " · ${it.durationSec.toInt()}s" else ""
+                    "${it.displayName}$sec"
+                } ?: "音频：未选择",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 14.dp, bottom = 10.dp),
@@ -61,8 +61,8 @@ fun NewJobSheet(
                 CatalogModels.all.forEach { spec ->
                     OptionChip(
                         label = spec.displayName.split(" ").first(),
-                        selected = selectedModel == spec.id,
-                    ) { selectedModel = spec.id }
+                        selected = selectedModelId == spec.id,
+                    ) { onSelectModel(spec.id) }
                 }
             }
 
@@ -76,8 +76,9 @@ fun NewJobSheet(
                     Text("取消")
                 }
                 Button(
-                    onClick = { onConfirm(selectedModel) },
+                    onClick = onConfirm,
                     modifier = Modifier.weight(1f),
+                    enabled = audio != null,
                 ) {
                     Text("开始分离")
                 }

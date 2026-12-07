@@ -1,5 +1,7 @@
 package com.daijin.voiceext.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,29 +19,39 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
-import com.daijin.voiceext.core.model.CatalogModels
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.daijin.voiceext.core.model.JobStatus
+import com.daijin.voiceext.ui.home.HomeScreen
 import com.daijin.voiceext.ui.job.NewJobSheet
 import com.daijin.voiceext.ui.job.ProcessingScreen
 import com.daijin.voiceext.ui.job.ResultScreen
-import com.daijin.voiceext.ui.home.HomeScreen
 import com.daijin.voiceext.ui.models.ModelsScreen
 import com.daijin.voiceext.ui.settings.SettingsScreen
 
 private enum class Overlay { NONE, PROCESSING, RESULT }
 
 @Composable
-fun MainShell() {
-    var tab by remember { mutableIntStateOf(0) }
-    var sheetOpen by remember { mutableStateOf(false) }
-    var overlay by remember { mutableStateOf(Overlay.NONE) }
-    var selectedModelId by remember { mutableStateOf(CatalogModels.all.first().id) }
+fun MainShell(viewModel: MainViewModel = viewModel()) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    val currentJob = uiState.jobs.firstOrNull { it.id == uiState.currentJobId }
+    val overlay = when {
+        currentJob == null -> Overlay.NONE
+        currentJob.status == JobStatus.DONE -> Overlay.RESULT
+        currentJob.status == JobStatus.FAILED ||
+            currentJob.status == JobStatus.CANCELED -> Overlay.NONE
+        else -> Overlay.PROCESSING
+    }
+
+    val audioPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent(),
+    ) { uri ->
+        uri?.let(viewModel::pickAudio)
+    }
 
     Scaffold(
         bottomBar = {
@@ -47,41 +59,54 @@ fun MainShell() {
                 containerColor = MaterialTheme.colorScheme.surface,
                 tonalElevation = 0.dp,
             ) {
-                NavItem(0, "任务", Icons.Outlined.Home, tab) { tab = it }
-                NavItem(1, "模型库", Icons.Outlined.Storage, tab) { tab = it }
-                NavItem(2, "设置", Icons.Outlined.Settings, tab) { tab = it }
+                NavItem(0, "任务", Icons.Outlined.Home, uiState.currentTab == 0) {
+                    viewModel.setTab(0)
+                    viewModel.clearCurrent()
+                }
+                NavItem(1, "模型库", Icons.Outlined.Storage, uiState.currentTab == 1) {
+                    viewModel.setTab(1)
+                }
+                NavItem(2, "设置", Icons.Outlined.Settings, uiState.currentTab == 2) {
+                    viewModel.setTab(2)
+                }
             }
         },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             when (overlay) {
-                Overlay.NONE -> when (tab) {
-                    0 -> HomeScreen(onNewJob = { sheetOpen = true })
+                Overlay.NONE -> when (uiState.currentTab) {
                     1 -> ModelsScreen()
-                    else -> SettingsScreen()
+                    2 -> SettingsScreen()
+                    else -> HomeScreen(
+                        jobs = uiState.jobs,
+                        onImportClick = { audioPicker.launch("audio/*") },
+                    )
                 }
-                Overlay.PROCESSING -> ProcessingScreen(
-                    audioName = "未命名音频",
-                    modelName = CatalogModels.byId(selectedModelId)?.displayName ?: "",
-                    onCancel = { overlay = Overlay.NONE },
-                    onDone = { overlay = Overlay.RESULT },
-                )
-                Overlay.RESULT -> ResultScreen(onBack = {
-                    overlay = Overlay.NONE
-                    tab = 0
-                })
+                Overlay.PROCESSING -> currentJob?.let { job ->
+                    ProcessingScreen(
+                        job = job,
+                        onCancel = viewModel::cancelCurrent,
+                    )
+                }
+                Overlay.RESULT -> currentJob?.let { job ->
+                    ResultScreen(
+                        job = job,
+                        onBack = {
+                            viewModel.clearCurrent()
+                        },
+                    )
+                }
             }
         }
     }
 
-    if (sheetOpen) {
+    if (uiState.pendingAudio != null) {
         NewJobSheet(
-            onDismiss = { sheetOpen = false },
-            onConfirm = { modelId ->
-                selectedModelId = modelId
-                sheetOpen = false
-                overlay = Overlay.PROCESSING
-            },
+            audio = uiState.pendingAudio,
+            selectedModelId = uiState.selectedModelId,
+            onSelectModel = viewModel::selectModel,
+            onDismiss = { viewModel.pickAudioDismissed() },
+            onConfirm = viewModel::confirmJob,
         )
     }
 }
@@ -91,12 +116,12 @@ private fun RowScope.NavItem(
     index: Int,
     label: String,
     icon: ImageVector,
-    current: Int,
-    onSelect: (Int) -> Unit,
+    selected: Boolean,
+    onClick: () -> Unit,
 ) {
     NavigationBarItem(
-        selected = current == index,
-        onClick = { onSelect(index) },
+        selected = selected,
+        onClick = onClick,
         icon = { Icon(icon, contentDescription = label) },
         label = { Text(label) },
         colors = NavigationBarItemDefaults.colors(
