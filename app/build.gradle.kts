@@ -14,6 +14,11 @@ android {
         targetSdk = 35
         versionCode = 2
         versionName = "0.2.0"
+
+        ndk {
+            // 天玑 700 等现代设备均为 arm64；保留 v7a 兜底老机型
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     buildTypes {
