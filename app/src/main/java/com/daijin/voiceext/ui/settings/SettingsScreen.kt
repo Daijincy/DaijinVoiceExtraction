@@ -70,7 +70,7 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                         modifier = Modifier.padding(top = 10.dp),
                     ) {
                         listOf("跟随系统", "浅色", "深色").forEachIndexed { i, label ->
-                            OptionChip(label = label, selected = themeMode == i) { themeMode = i }
+                            OptionChip(label = label, selected = themeMode == i, onClick = { themeMode = i })
                         }
                     }
                 }
@@ -92,7 +92,7 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                         modifier = Modifier.padding(top = 10.dp),
                     ) {
                         listOf(2, 3, 4).forEach { n ->
-                            OptionChip(label = "$n 线程", selected = threads == n) { threads = n }
+                            OptionChip(label = "$n 线程", selected = threads == n, onClick = { threads = n })
                         }
                     }
                 }
@@ -107,7 +107,7 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                         modifier = Modifier.padding(top = 10.dp),
                     ) {
                         listOf("紧凑", "均衡", "宽松").forEachIndexed { i, label ->
-                            OptionChip(label = label, selected = overlap == i) { overlap = i }
+                            OptionChip(label = label, selected = overlap == i, onClick = { overlap = i })
                         }
                     }
                 }
@@ -122,7 +122,7 @@ fun SettingsScreen(modifier: Modifier = Modifier) {
                         modifier = Modifier.padding(top = 10.dp),
                     ) {
                         listOf("WAV", "FLAC", "M4A").forEachIndexed { i, label ->
-                            OptionChip(label = label, selected = exportFormat == i) { exportFormat = i }
+                            OptionChip(label = label, selected = exportFormat == i, onClick = { exportFormat = i })
                         }
                     }
                 }

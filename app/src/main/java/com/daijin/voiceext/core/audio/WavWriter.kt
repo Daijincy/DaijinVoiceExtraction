@@ -8,6 +8,8 @@ import kotlin.math.roundToInt
 /** 把 PCM 片段封装为 16-bit PCM WAV 文件。 */
 object WavWriter {
 
+    fun write(file: File, clip: PcmClip) = write(file.absolutePath, clip)
+
     fun write(path: String, clip: PcmClip) {
         val file = File(path)
         file.parentFile?.mkdirs()

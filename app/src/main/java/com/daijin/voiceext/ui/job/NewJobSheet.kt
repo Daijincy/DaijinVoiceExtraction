@@ -62,7 +62,8 @@ fun NewJobSheet(
                     OptionChip(
                         label = spec.displayName.split(" ").first(),
                         selected = selectedModelId == spec.id,
-                    ) { onSelectModel(spec.id) }
+                        onClick = { onSelectModel(spec.id) },
+                    )
                 }
             }
 
