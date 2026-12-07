@@ -167,6 +167,16 @@ fun ModelsScreen(
                             modifier = Modifier.padding(top = 8.dp),
                         )
                     }
+                    if (!report.ok) {
+                        Text(
+                            text = "期望 SHA256\n${spec?.sha256 ?: "（该模型暂无官方校验值）"}\n\n" +
+                                "修复：先「删除」再重新下载（会自动换源并校验）；" +
+                                "也可到 Release 页手动下载同名文件后用「导入」，导入时同样会校验。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
                 }
             },
             confirmButton = {

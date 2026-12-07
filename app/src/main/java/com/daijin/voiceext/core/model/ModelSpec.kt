@@ -83,6 +83,7 @@ object CatalogModels {
             stems = listOf("人声", "伴奏"),
             description = "人声上限更高，但 Attention 计算更慢，建议插电使用。可下载转换版 ONNX，或自行转换后导入。",
             mirrorUrl = "$MIRROR_BASE/bs_roformer_vocals_4s.onnx",
+            sha256 = "751cdc686c1bef5ae96de0cf9e4fa48bbb631d7ac65953f839f3ff70e7d13314",
             downloadSizeMb = 650,
         ),
         ModelSpec(
@@ -98,6 +99,7 @@ object CatalogModels {
             stems = listOf("人声", "鼓", "贝斯", "其他"),
             description = "一次出多轨（鼓/贝斯/其他），内存占用最高。可下载转换版 ONNX，或自行转换后导入。",
             mirrorUrl = "$MIRROR_BASE/htdemucs_6s.onnx",
+            sha256 = "a7ff86370db55712dbae53eee161ac8214bd89751b6b6ba39666f130458bd405",
             downloadSizeMb = 250,
         ),
     )
