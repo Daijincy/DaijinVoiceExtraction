@@ -1,0 +1,90 @@
+name: Export Models
+
+# 在 16GB runner 上把官方 ckpt 转成 App 用的固定块 ONNX，并上传到 release models-v1。
+# 本地 4GB 环境会 OOM，故放云端。手动触发。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  demucs:
+    name: Export htdemucs-6s
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          pip install demucs onnx onnxruntime numpy
+      - name: Export + verify
+        run: OUT=htdemucs_6s.onnx python tools/export_demucs_ci.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: htdemucs_6s
+          path: htdemucs_6s.onnx
+          retention-days: 7
+
+  roformer:
+    name: Export BS-RoFormer 4s
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+          pip install numpy scipy soundfile ml_collections omegaconf beartype \
+            rotary_embedding_torch einops librosa packaging pyyaml matplotlib \
+            onnx onnxruntime tqdm filelock
+      - name: Clone MSST + download ckpt
+        run: |
+          git clone --depth 1 https://github.com/ZFTurbo/Music-Source-Separation-Training msst
+          curl -L --retry 3 -o roformer.ckpt \
+            https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/model_bs_roformer_ep_317_sdr_12.9755.ckpt
+          ls -la roformer.ckpt
+      - name: Export + verify
+        run: |
+          MSST_DIR="$PWD/msst" CKPT="$PWD/roformer.ckpt" OUT="$PWD/bs_roformer_vocals_4s.onnx" \
+            python tools/export_roformer_ci.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bs_roformer_vocals_4s
+          path: bs_roformer_vocals_4s.onnx
+          retention-days: 7
+
+  publish:
+    name: Upload to release
+    needs: [demucs, roformer]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: htdemucs_6s
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: bs_roformer_vocals_4s
+          path: dist
+      - name: SHA256 + size
+        run: |
+          cd dist
+          ls -la
+          sha256sum htdemucs_6s.onnx bs_roformer_vocals_4s.onnx
+      - name: Upload to release models-v1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view models-v1 --repo "${{ github.repository }}" >/dev/null 2>&1 || \
+            gh release create models-v1 --repo "${{ github.repository }}" \
+              --title "Model weights v1" --notes "App 内下载的权重镜像（含官方与转换版 ONNX）"
+          gh release upload models-v1 dist/htdemucs_6s.onnx dist/bs_roformer_vocals_4s.onnx \
+            --clobber --repo "${{ github.repository }}"
