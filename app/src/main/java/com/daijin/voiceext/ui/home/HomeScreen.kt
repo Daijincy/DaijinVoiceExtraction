@@ -41,6 +41,7 @@ import com.daijin.voiceext.core.model.SeparationJob
 import com.daijin.voiceext.core.ui.LargeTitle
 import com.daijin.voiceext.core.ui.SectionTitle
 import com.daijin.voiceext.core.ui.StatusChip
+import com.daijin.voiceext.core.ui.miuixClickable
 import com.daijin.voiceext.core.theme.StemInstrumental
 import com.daijin.voiceext.core.theme.StemVocals
 import java.text.SimpleDateFormat
@@ -61,7 +62,7 @@ fun HomeScreen(
         contentPadding = PaddingValues(bottom = 24.dp),
     ) {
         item {
-            LargeTitle("人声分离", "本地离线 · 三模型引擎 · 天玑 700 可跑")
+            LargeTitle("人声分离", "本地离线 · 三模型引擎 · 全程不上传")
         }
 
         item {
@@ -70,7 +71,10 @@ fun HomeScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 6.dp)
-                    .clip(RoundedCornerShape(22.dp))
+                    .miuixClickable(shape = RoundedCornerShape(24.dp)) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onImportClick()
+                    }
                     .background(
                         Brush.linearGradient(
                             listOf(
@@ -79,10 +83,6 @@ fun HomeScreen(
                             ),
                         ),
                     )
-                    .clickable {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onImportClick()
-                    }
                     .padding(20.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -175,9 +175,12 @@ private fun JobCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .miuixClickable(
+                shape = RoundedCornerShape(24.dp),
+                enabled = job.status != JobStatus.QUEUED,
+                onClick = onClick,
+            )
             .background(MaterialTheme.colorScheme.surface)
-            .clickable(enabled = job.status != JobStatus.QUEUED, onClick = onClick)
             .padding(start = 16.dp, end = 6.dp, top = 14.dp, bottom = 14.dp),
     ) {
         Column(Modifier.fillMaxWidth()) {

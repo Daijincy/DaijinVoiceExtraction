@@ -8,6 +8,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.daijin.voiceext.core.engine.EngineConfig
 import com.daijin.voiceext.core.engine.EngineFactory
+import com.daijin.voiceext.core.engine.ModelVerifier
+import com.daijin.voiceext.core.CrashGuard
 import com.daijin.voiceext.core.model.AudioSource
 import com.daijin.voiceext.core.model.CatalogModels
 import com.daijin.voiceext.core.model.JobStatus
@@ -50,6 +52,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val currentJobId: String? = null,
         val currentTab: Int = 0,
         val notice: String? = null,
+        /** 模型单独检验：进行中的模型 id */
+        val verifyingId: String? = null,
+        /** 检验报告（弹出对话框） */
+        val verifyReport: Pair<String, ModelVerifier.Report>? = null,
+        val crashLog: String? = null,
     )
 
     init {
@@ -58,6 +65,37 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 _uiState.update { it.copy(jobs = jobs) }
             }
         }
+        val crash = CrashGuard.lastCrash(app)
+        if (crash != null) {
+            _uiState.update {
+                it.copy(crashLog = crash, notice = "检测到上次崩溃日志，可在设置中查看")
+            }
+        }
+    }
+
+    // ── OOBE ─────────────────────────────────────────────
+    fun finishOnboarding() = settingsStore.setOnboarded()
+
+    // ── 模型单独检验 ──────────────────────────────────────
+    fun verifyModel(id: String) {
+        if (_uiState.value.verifyingId != null) return
+        val spec = CatalogModels.byId(id) ?: return
+        _uiState.update { it.copy(verifyingId = id) }
+        viewModelScope.launch {
+            val report = ModelVerifier.verify(getApplication(), spec, modelStore.fileFor(id))
+            _uiState.update { it.copy(verifyingId = null, verifyReport = id to report) }
+        }
+    }
+
+    fun dismissVerifyReport() {
+        _uiState.update { it.copy(verifyReport = null) }
+    }
+
+    // ── 崩溃日志 ──────────────────────────────────────────
+    fun clearCrashLog() {
+        CrashGuard.clear(getApplication())
+        _uiState.update { it.copy(crashLog = null) }
+        notify("崩溃日志已清除")
     }
 
     // ── 设置 ──────────────────────────────────────────────

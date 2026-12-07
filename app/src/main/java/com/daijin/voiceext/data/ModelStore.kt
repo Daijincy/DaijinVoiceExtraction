@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import com.daijin.voiceext.core.model.CatalogModels
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -12,10 +14,12 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 
 /**
- * 模型仓库：HQ3 官方 ONNX 在线下载（带进度），其余模型 SAF 导入。
- * 权重落盘 filesDir/models/<id>.onnx；就绪 = 文件存在且 > 1MB。
+ * 模型仓库：多源下载（GH proxy 优先 → 自有仓库直连 → 上游直连），
+ * 下载后 SHA256 校验；支持 SAF 导入与移除。
+ * 权重落盘 filesDir/models/<id>.onnx。
  */
 class ModelStore(private val context: Context) {
 
@@ -26,6 +30,8 @@ class ModelStore(private val context: Context) {
         val progress: Float = 0f,
         val error: String? = null,
         val sizeMb: Int = 0,
+        /** 当前尝试的源描述（下载中展示） */
+        val source: String = "",
     )
 
     private val _states = MutableStateFlow(
@@ -59,61 +65,102 @@ class ModelStore(private val context: Context) {
         _states.update { it + (id to state) }
     }
 
-    /** 在线下载官方 ONNX（仅 downloadUrl 非空的模型）。 */
+    /** 候选源：proxy(镜像) → proxy(上游) → 直连镜像 → 直连上游。 */
+    private fun candidateUrls(id: String): List<Pair<String, String>> {
+        val spec = CatalogModels.byId(id) ?: return emptyList()
+        val urls = listOfNotNull(spec.mirrorUrl, spec.upstreamUrl)
+        val out = mutableListOf<Pair<String, String>>()
+        for (proxy in PROXIES) {
+            urls.forEach { out += ("${proxyName(proxy)}" to proxy + it) }
+        }
+        urls.forEach { out += ("直连" to it) }
+        return out
+    }
+
+    private fun proxyName(proxy: String): String = when {
+        proxy.contains("ghproxy.net") -> "ghproxy.net"
+        proxy.contains("gh-proxy.com") -> "gh-proxy.com"
+        else -> "代理"
+    }
+
     suspend fun download(id: String): Unit = withContext(Dispatchers.IO) {
         val spec = CatalogModels.byId(id) ?: return@withContext
-        val url = spec.downloadUrl
-        if (url == null) {
+        if (!spec.downloadable) {
             setState(id, State(status = Status.FAILED, error = "该模型需导入 ONNX 权重"))
             return@withContext
         }
         if (_states.value[id]?.status == Status.DOWNLOADING) return@withContext
-        setState(id, State(status = Status.DOWNLOADING))
+
         val target = fileFor(id)
         val tmp = File(target.parentFile, "${target.name}.tmp")
         target.parentFile?.mkdirs()
-        var conn: HttpURLConnection? = null
-        try {
-            conn = URL(url).openConnection() as HttpURLConnection
-            conn.instanceFollowRedirects = true
-            conn.connectTimeout = 20_000
-            conn.readTimeout = 30_000
-            conn.setRequestProperty("User-Agent", "DaijinVoiceExtraction")
-            conn.connect()
-            check(conn.responseCode == 200) { "HTTP ${conn.responseCode}" }
-            val total = conn.contentLengthLong.coerceAtLeast(1L)
-            conn.inputStream.use { input ->
-                tmp.outputStream().use { out ->
-                    val buf = ByteArray(128 * 1024)
-                    var read = 0L
-                    var lastEmit = 0L
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        out.write(buf, 0, n)
-                        read += n
-                        if (read - lastEmit > 512 * 1024) {
-                            lastEmit = read
-                            setState(
-                                id,
-                                State(
-                                    status = Status.DOWNLOADING,
-                                    progress = (read.toFloat() / total).coerceIn(0f, 1f),
-                                ),
-                            )
+        var lastError = "下载失败"
+
+        for ((sourceName, url) in candidateUrls(id)) {
+            currentCoroutineContext().ensureActive()
+            setState(id, State(status = Status.DOWNLOADING, source = sourceName))
+            var conn: HttpURLConnection? = null
+            try {
+                conn = URL(url).openConnection() as HttpURLConnection
+                conn.instanceFollowRedirects = true
+                conn.connectTimeout = 15_000
+                conn.readTimeout = 30_000
+                conn.setRequestProperty("User-Agent", "DaijinVoiceExtraction")
+                conn.connect()
+                check(conn.responseCode == 200) { "HTTP ${conn.responseCode}" }
+                val total = conn.contentLengthLong.coerceAtLeast(1L)
+                val digest = MessageDigest.getInstance("SHA-256")
+                conn.inputStream.use { input ->
+                    tmp.outputStream().use { out ->
+                        val buf = ByteArray(128 * 1024)
+                        var read = 0L
+                        var lastEmit = 0L
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            digest.update(buf, 0, n)
+                            read += n
+                            if (read - lastEmit > 512 * 1024) {
+                                lastEmit = read
+                                setState(
+                                    id,
+                                    State(
+                                        status = Status.DOWNLOADING,
+                                        progress = (read.toFloat() / total).coerceIn(0f, 1f),
+                                        source = sourceName,
+                                    ),
+                                )
+                            }
                         }
                     }
                 }
+                check(tmp.length() > 1_000_000) { "文件过小，可能不完整" }
+                val sha = digest.digest().joinToString("") { "%02x".format(it) }
+                if (spec.sha256 != null && !sha.equals(spec.sha256, ignoreCase = true)) {
+                    tmp.delete()
+                    lastError = "SHA256 校验失败（源：$sourceName）"
+                    continue
+                }
+                tmp.renameTo(target)
+                setState(
+                    id,
+                    State(status = Status.READY, sizeMb = (target.length() / 1_048_576).toInt()),
+                )
+                return@withContext
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                tmp.delete()
+                setState(id, State(status = Status.FAILED, error = "已取消"))
+                throw e
+            } catch (e: Exception) {
+                tmp.delete()
+                lastError = "${e.message ?: "网络错误"}（源：$sourceName）"
+            } finally {
+                conn?.disconnect()
             }
-            check(tmp.length() > 1_000_000) { "下载文件过小，可能不完整" }
-            tmp.renameTo(target)
-            setState(id, State(status = Status.READY, sizeMb = (target.length() / 1_048_576).toInt()))
-        } catch (e: Exception) {
-            tmp.delete()
-            setState(id, State(status = Status.FAILED, error = e.message ?: "下载失败"))
-        } finally {
-            conn?.disconnect()
         }
+        setState(id, State(status = Status.FAILED, error = "所有源均失败：$lastError"))
     }
 
     /** 从 SAF uri 导入 ONNX 权重。 */
@@ -135,5 +182,13 @@ class ModelStore(private val context: Context) {
     fun remove(id: String) {
         fileFor(id).delete()
         setState(id, State())
+    }
+
+    companion object {
+        /** GH proxy 前缀（中国大陆直连 GitHub 不稳定时优先走这些）。 */
+        val PROXIES = listOf(
+            "https://ghproxy.net/",
+            "https://gh-proxy.com/",
+        )
     }
 }

@@ -6,10 +6,13 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Settings
@@ -23,11 +26,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.daijin.voiceext.core.model.JobStatus
 import com.daijin.voiceext.core.ui.PillBottomBar
+import com.daijin.voiceext.core.ui.recordBackdrop
+import com.daijin.voiceext.core.ui.rememberGlassBackdrop
 import com.daijin.voiceext.ui.home.HomeScreen
 import com.daijin.voiceext.ui.job.NewJobSheet
 import com.daijin.voiceext.ui.job.ProcessingScreen
@@ -45,6 +51,8 @@ fun MainShell(viewModel: MainViewModel = viewModel()) {
     val modelStates by viewModel.modelStates.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
+    val backdrop = rememberGlassBackdrop()
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
     val currentJob = uiState.jobs.firstOrNull { it.id == uiState.currentJobId }
     val overlay = when {
@@ -74,47 +82,63 @@ fun MainShell(viewModel: MainViewModel = viewModel()) {
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        Crossfade(
-            targetState = screenKey,
-            animationSpec = tween(220),
-            label = "screen",
-            modifier = Modifier
+        // 内容层：记录绘制供玻璃底栏采样；平板限宽居中
+        Box(
+            Modifier
                 .fillMaxSize()
-                .statusBarsPadding(),
-        ) { key ->
-            when (key.overlay) {
-                Overlay.NONE -> when (key.tab) {
-                    1 -> ModelsScreen(
-                        states = modelStates,
-                        onDownload = viewModel::downloadModel,
-                        onImport = viewModel::importModel,
-                        onRemove = viewModel::removeModel,
-                    )
-                    2 -> SettingsScreen(
-                        settings = settings,
-                        onTheme = viewModel::setTheme,
-                        onHaptic = viewModel::setHaptic,
-                        onThreads = viewModel::setThreads,
-                        onOverlap = viewModel::setOverlap,
-                        onClearCache = viewModel::clearCache,
-                    )
-                    else -> HomeScreen(
-                        jobs = uiState.jobs,
-                        onImportClick = { audioPicker.launch(arrayOf("audio/*")) },
-                        onOpenJob = viewModel::openJob,
-                        onDeleteJob = viewModel::deleteJob,
-                        modifier = Modifier.padding(bottom = 96.dp),
-                    )
-                }
-                Overlay.PROCESSING -> currentJob?.let { job ->
-                    ProcessingScreen(job = job, onCancel = viewModel::cancelCurrent)
-                }
-                Overlay.RESULT -> currentJob?.let { job ->
-                    ResultScreen(
-                        job = job,
-                        onBack = viewModel::clearCurrent,
-                        onExport = viewModel::exportStem,
-                    )
+                .statusBarsPadding()
+                .recordBackdrop(backdrop),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Crossfade(
+                targetState = screenKey,
+                animationSpec = tween(220),
+                label = "screen",
+                modifier = Modifier
+                    .widthIn(max = 640.dp)
+                    .fillMaxHeight()
+                    .fillMaxWidth(),
+            ) { key ->
+                when (key.overlay) {
+                    Overlay.NONE -> when (key.tab) {
+                        1 -> ModelsScreen(
+                            states = modelStates,
+                            verifyingId = uiState.verifyingId,
+                            verifyReport = uiState.verifyReport,
+                            onDownload = viewModel::downloadModel,
+                            onImport = viewModel::importModel,
+                            onRemove = viewModel::removeModel,
+                            onVerify = viewModel::verifyModel,
+                            onDismissVerify = viewModel::dismissVerifyReport,
+                        )
+                        2 -> SettingsScreen(
+                            settings = settings,
+                            crashLog = uiState.crashLog,
+                            onTheme = viewModel::setTheme,
+                            onHaptic = viewModel::setHaptic,
+                            onThreads = viewModel::setThreads,
+                            onOverlap = viewModel::setOverlap,
+                            onClearCache = viewModel::clearCache,
+                            onClearCrashLog = viewModel::clearCrashLog,
+                        )
+                        else -> HomeScreen(
+                            jobs = uiState.jobs,
+                            onImportClick = { audioPicker.launch(arrayOf("audio/*")) },
+                            onOpenJob = viewModel::openJob,
+                            onDeleteJob = viewModel::deleteJob,
+                            modifier = Modifier.padding(bottom = 96.dp),
+                        )
+                    }
+                    Overlay.PROCESSING -> currentJob?.let { job ->
+                        ProcessingScreen(job = job, onCancel = viewModel::cancelCurrent)
+                    }
+                    Overlay.RESULT -> currentJob?.let { job ->
+                        ResultScreen(
+                            job = job,
+                            onBack = viewModel::clearCurrent,
+                            onExport = viewModel::exportStem,
+                        )
+                    }
                 }
             }
         }
@@ -131,6 +155,8 @@ fun MainShell(viewModel: MainViewModel = viewModel()) {
                     viewModel.setTab(tab)
                     viewModel.clearCurrent()
                 },
+                backdrop = backdrop,
+                isDark = isDark,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()

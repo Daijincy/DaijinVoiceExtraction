@@ -25,7 +25,11 @@ class MainActivity : ComponentActivity() {
                 else -> isSystemInDarkTheme()
             }
             DaijinTheme(darkTheme = dark, hapticEnabled = settings.haptic) {
-                MainShell(vm)
+                if (settings.onboarded) {
+                    MainShell(vm)
+                } else {
+                    com.daijin.voiceext.ui.oobe.OnboardingScreen(vm)
+                }
             }
         }
     }

@@ -1,82 +1,65 @@
 # DaijinVoiceExtraction
 
-本地离线的安卓人声分离工具。不上传音频，模型在本机推理；面向 **天玑 700 / 8GB 运存** 这类中端设备做了内存与速度取舍。
+本地离线的安卓人声分离工具。不上传音频，模型在本机推理；面向中端安卓设备做了内存与速度取舍，平板限宽自适应。
 
-> 状态：**v0.2.0 — 真实 ONNX 推理引擎已接入**。MDX Inst HQ 3 可在 App 内一键下载官方权重并真实分离；RoFormer / htdemucs 需按 `tools/` 转换 ONNX 后导入。DSP（FFT / STFT / 重采样 / 重叠相加）有单元测试把关，CI 先跑测试再出包。
+> 状态：**v0.3.0 — 闪退修复 + 真玻璃 UI + OOBE + 模型自有仓库镜像**。
+> 权重镜像在 [Releases/models-v1](https://github.com/Daijincy/DaijinVoiceExtraction/releases/tag/models-v1)，App 内下载优先 GH proxy、失效自动切直连，模型页可单独检验每个模型。
 
 ## 内置模型
 
 | 模型 | 档位 | 域 | 分轨 | 权重获取 | 估算峰值内存 | 估算 RTF |
 |---|---|---|---|---|---|---|
-| UVR-MDX-NET Inst HQ 3 | 推荐（人声主力） | 频域复数 | 人声 / 伴奏 | App 内下载（64 MB 官方 ONNX） | ≈500 MB | 0.7 ~ 1.5 |
-| Mini-BS-RoFormer 4s | 高质量 | 波形 | 人声 / 伴奏 | 转换 ONNX 后导入（见 tools/） | ≈700 MB | 2 ~ 4 |
-| htdemucs-6s | 多轨 | 波形 | 人声 / 鼓 / 贝斯 / 其他 | 转换 ONNX 后导入（见 tools/） | ≈1200 MB | 2.5 ~ 5 |
+| UVR-MDX-NET Inst HQ 3 | 推荐（人声主力） | 频域复数 | 人声 / 伴奏 | App 内下载（64 MB，自有仓库镜像 + SHA256 校验） | ≈500 MB | 0.7 ~ 1.5 |
+| Mini-BS-RoFormer 4s | 高质量 | 波形 | 人声 / 伴奏 | App 内下载转换版 / 自行导入 | ≈700 MB | 2 ~ 4 |
+| htdemucs-6s | 多轨 | 波形 | 人声 / 鼓 / 贝斯 / 其他 | App 内下载转换版 / 自行导入 | ≈1200 MB | 2.5 ~ 5 |
 
-> 内存与 RTF 为天玑 700 估算值，最终以真机实测为准。
+> 内存与 RTF 为中端设备估算值，最终以真机实测为准。
 
-## 功能（v0.2.0）
+## v0.3.0 变更
 
-- 选音频（SAF，持久化读权限）→ 选模型 → 分块推理 → 分轨试听（MediaPlayer）→ 导出 WAV（SAF）
-- MDX 频域管线：MediaCodec 解码 → sinc 重采样 44.1k → STFT(6144/1024) → 256 帧分块 ONNX 推理 → 频谱重叠融合 → iSTFT → 人声 = 混音 − 伴奏
-- 波形管线：分块 + Hann 窗重叠相加；htdemucs-6s 六源自动归并（guitar/piano → other）
-- ONNX Runtime Mobile：XNNPACK EP 优先、CPU 回退，intra-op 线程可调（2/3/4）
-- 模型库：HQ3 在线下载（进度条）、其余 SAF 导入、移除；设置持久化（主题/触感/线程/重叠）
-- 任务取消（分块边界生效）、失败原因展示、缓存清理
-- UI 对标 NexioSchedule：悬浮胶囊底栏（选中滑块展开动效）、大标题文档页、分组白卡表单、✕/✓ 弹窗、渐变主操作卡、Crossfade 页面切换
+- **闪退修复（内存管线重写）**
+  - 解码器：装箱 ArrayList → 原生 FloatArray 倍增扩容；适配 FLOAT PCM 输出与输出格式变化；死循环保护
+  - MDX 引擎：全曲 STFT（>1GB 堆）→ **逐块局部 STFT**，峰值堆内存与歌曲长度解耦
+  - 波形引擎：累加器改 **磁盘 mmap（off-heap）**，逐轨 finish→写盘→释放；guitar/piano 共享 other 累加器
+  - 全局崩溃捕获落盘，设置页可查看/复制/清除崩溃日志
+- **UI（再学 NexioSchedule）**
+  - 真玻璃底栏：GraphicsLayer 记录内容 + RenderEffect 背景模糊（API 31+），低版本降级半透明；高光描边 + 选中滑块弹簧动效
+  - OOBE 四页引导：欢迎 / 离线隐私 / 模型准备（内联下载）/ 完成
+  - miuix 式按压缩放（弹簧）+ 无涟漪点击 + 触感；卡片圆角统一 24dp
+  - 平板内容限宽 640dp 居中；移除设备特定文案
+- **模型管理**
+  - 多源下载：ghproxy.net → gh-proxy.com → 自有仓库直连 → 上游直连；下载后 SHA256 校验
+  - 模型页标注权重源仓库链接（下载失效兜底）；每个模型支持导入与**单独检验**（session 加载 + dummy 推理 + 形状/耗时/SHA256 报告）
+
+## 功能
+
+- 选音频（SAF，持久化读权限）→ 选模型 → 分块推理 → 分轨试听 → 导出 WAV
+- MDX 频域管线：解码 → sinc 重采样 44.1k → 逐块 STFT(6144/1024) → ONNX → iSTFT → Hann 磁盘重叠相加
+- ONNX Runtime Mobile：XNNPACK EP 优先、CPU 回退，线程/重叠可调
+- 任务取消（分块边界生效）、失败原因展示、缓存清理、设置持久化
 
 ## 技术栈
 
 - Kotlin + Jetpack Compose（Material3），单模块，minSdk 26 / targetSdk 35
-- ONNX Runtime Android 1.19.2
-- 纯 Kotlin DSP：radix-2/3 FFT（支持 6144 点）、weighted-OLA STFT、相位预计算 sinc 重采样
-
-## 目录结构
-
-```
-app/src/main/java/com/daijin/voiceext/
-├─ core/
-│  ├─ dsp/       Fft / Stft / Resampler（纯 Kotlin，可单测）
-│  ├─ audio/     MediaCodec 解码 / OverlapAdder / WavWriter
-│  ├─ engine/    MdxEngine（频域）/ WaveformEngine（波形）/ Ort / 工厂
-│  ├─ model/     ModelSpec / SeparationJob / StemResult
-│  ├─ theme/ haptic/ ui/   主题、触感门控、通用控件、胶囊底栏
-├─ data/         JobRepository / ModelStore（下载/导入）/ SettingsStore
-└─ ui/           MainShell + 三 Tab + 任务流三页
-app/src/test/    DSP 与管线单元测试（CI 必跑）
-tools/           htdemucs-6s ONNX 导出脚本与权重说明
-```
+- ONNX Runtime Android 1.19.2；纯 Kotlin DSP（radix-2/3 FFT、weighted-OLA STFT、sinc 重采样）
+- 真玻璃：GraphicsLayer + RenderEffect（自实现，无第三方玻璃库）
 
 ## 本地构建与测试
 
-要求：JDK 17、Android SDK 35、Gradle 8.9。
-
 ```bash
-gradle :app:testDebugUnitTest   # DSP 单测
-gradle :app:assembleDebug       # 产物 app/build/outputs/apk/debug/
+gradle :app:testDebugUnitTest   # DSP/管线/目录单测（21 项）
+gradle :app:assembleDebug
 ```
 
-## 持续集成
-
-push / PR / 手动触发：JDK 17 → Android SDK → Gradle 8.9 → **单元测试** → `assembleDebug`；APK 与测试报告均作为构件上传。
+CI：push / PR → 单测 → assembleDebug；APK + 测试报告双构件。
 
 ## 已知边界
 
-- MDX 张量通道序 / compensate 按 UVR 导出约定实现，真机听感异常时优先核对该两项（代码内有标注）。
-- 推理为前台协程，退到后台过久可能被系统冻结；前台服务在路线图中。
-- 导出仅 WAV；FLAC/M4A、任务持久化（Room）、平板双栏在路线图中。
-
-## 路线图
-
-- [x] 真实 ONNX 推理（MDX 频域 + 波形通用引擎）
-- [x] sinc 重采样 / FFT / STFT / 重叠相加 + 单元测试进 CI
-- [x] 模型下载 / 导入 / 移除，设置持久化
-- [x] 分轨试听与 SAF 导出、任务取消、缓存清理
-- [x] UI 重构（胶囊底栏 / 大标题 / 分组卡 / 动效）
-- [ ] 前台服务 + 通知进度、断点续传下载 + SHA256 校验
-- [ ] Room 任务持久化、FLAC / M4A 导出
-- [ ] 真机（天玑 700）RTF / 内存实测与降档策略
+- MDX 张量通道序 / compensate 按 UVR 导出约定实现，真机听感异常时优先核对该两项。
+- 推理为前台协程，分离时请保持应用前台；前台服务在路线图中。
+- 导出仅 WAV；FLAC/M4A、Room 持久化在路线图中。
 
 ## 许可与免责
 
-- 应用代码的分发条款以仓库 `LICENSE` 为准。
-- 各分离模型权重的许可互不相同（部分为非商用或署名要求），**上架 / 分发前必须逐个核查权重授权**。
+- 应用代码分发条款以仓库 `LICENSE` 为准。
+- 各模型权重许可互不相同（部分非商用/署名要求），**分发前必须逐个核查权重授权**。

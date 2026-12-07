@@ -11,9 +11,7 @@ enum class ModelTier(val label: String) {
 enum class ModelDomain { FREQUENCY_DOMAIN, WAVEFORM }
 
 /**
- * 内置分离模型规格。
- *
- * 性能数字面向天玑 700 / 8GB 运存估算，仅作界面提示；
+ * 内置分离模型规格。性能数字为中端设备估算，仅作界面提示；
  * 真实峰值内存与 RTF 以真机实测为准。
  */
 data class ModelSpec(
@@ -33,13 +31,27 @@ data class ModelSpec(
     /** 可输出分轨 */
     val stems: List<String>,
     val description: String,
-    /** 官方 ONNX 直链；null 表示需用户导入自行转换的 ONNX 权重 */
-    val downloadUrl: String? = null,
+    /** 自有仓库镜像直链（首选）；null 表示暂无镜像 */
+    val mirrorUrl: String? = null,
+    /** 上游官方直链（镜像失效时回退） */
+    val upstreamUrl: String? = null,
+    /** 官方权重 SHA256（下载后校验）；null 表示不校验 */
+    val sha256: String? = null,
     /** 下载体积提示 */
     val downloadSizeMb: Int = 0,
-)
+) {
+    val downloadable: Boolean get() = mirrorUrl != null || upstreamUrl != null
+}
 
 object CatalogModels {
+
+    /** 权重源仓库（模型页展示，下载失效时用户可去这里手动下载） */
+    const val WEIGHTS_REPO = "https://github.com/Daijincy/DaijinVoiceExtraction"
+    const val WEIGHTS_RELEASE = "$WEIGHTS_REPO/releases/tag/models-v1"
+
+    private const val MIRROR_BASE =
+        "$WEIGHTS_REPO/releases/download/models-v1"
+
     val all: List<ModelSpec> = listOf(
         ModelSpec(
             id = "mdx_inst_hq3",
@@ -52,8 +64,10 @@ object CatalogModels {
             peakMemoryMb = 480,
             estRtf = "0.7 ~ 1.5",
             stems = listOf("人声", "伴奏"),
-            description = "干净度与稳定性最均衡，社区适配最多，低配设备优先选它。",
-            downloadUrl = "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_HQ_3.onnx",
+            description = "干净度与稳定性最均衡，社区适配最多，中低配设备优先选它。",
+            mirrorUrl = "$MIRROR_BASE/UVR-MDX-NET-Inst_HQ_3.onnx",
+            upstreamUrl = "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_HQ_3.onnx",
+            sha256 = "317554b07fe1ea5279a77f2b1520a41ea4b93432560c4ffd08792c30fddf9adc",
             downloadSizeMb = 64,
         ),
         ModelSpec(
@@ -67,7 +81,9 @@ object CatalogModels {
             peakMemoryMb = 680,
             estRtf = "2 ~ 4",
             stems = listOf("人声", "伴奏"),
-            description = "人声上限更高，但 Attention 计算更慢。官方仅发布 ckpt，需转换 ONNX 后导入（仓库 tools/ 有脚本）。",
+            description = "人声上限更高，但 Attention 计算更慢，建议插电使用。可下载转换版 ONNX，或自行转换后导入。",
+            mirrorUrl = "$MIRROR_BASE/bs_roformer_vocals_4s.onnx",
+            downloadSizeMb = 610,
         ),
         ModelSpec(
             id = "htdemucs_6s",
@@ -80,7 +96,9 @@ object CatalogModels {
             peakMemoryMb = 1200,
             estRtf = "2.5 ~ 5",
             stems = listOf("人声", "鼓", "贝斯", "其他"),
-            description = "一次出多轨（鼓/贝斯/其他）。官方仅发布 ckpt，需转换 ONNX 后导入；内存占用最高。",
+            description = "一次出多轨（鼓/贝斯/其他），内存占用最高。可下载转换版 ONNX，或自行转换后导入。",
+            mirrorUrl = "$MIRROR_BASE/htdemucs_6s.onnx",
+            downloadSizeMb = 130,
         ),
     )
 

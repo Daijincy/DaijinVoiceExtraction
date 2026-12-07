@@ -13,6 +13,7 @@ data class AppSettings(
     val threads: Int = 2,
     /** 0 紧凑(0.125) / 1 均衡(0.25) / 2 宽松(0.5) */
     val overlapLevel: Int = 1,
+    val onboarded: Boolean = false,
 ) {
     val overlapFraction: Float
         get() = when (overlapLevel) {
@@ -32,9 +33,15 @@ class SettingsStore(context: Context) {
             haptic = prefs.getBoolean("haptic", true),
             threads = prefs.getInt("threads", 2),
             overlapLevel = prefs.getInt("overlap", 1),
+            onboarded = prefs.getBoolean("onboarded", false),
         ),
     )
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
+
+    fun setOnboarded() {
+        prefs.edit().putBoolean("onboarded", true).apply()
+        _settings.value = _settings.value.copy(onboarded = true)
+    }
 
     fun setTheme(mode: Int) {
         prefs.edit().putInt("theme", mode).apply()

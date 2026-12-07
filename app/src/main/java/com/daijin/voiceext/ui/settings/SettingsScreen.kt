@@ -5,16 +5,27 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.daijin.voiceext.core.ui.EntryIconTile
 import com.daijin.voiceext.core.ui.EntryRow
@@ -28,13 +39,17 @@ import com.daijin.voiceext.data.AppSettings
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
+    crashLog: String?,
     onTheme: (Int) -> Unit,
     onHaptic: (Boolean) -> Unit,
     onThreads: (Int) -> Unit,
     onOverlap: (Int) -> Unit,
     onClearCache: () -> Unit,
+    onClearCrashLog: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var showCrashDialog by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(bottom = 120.dp),
@@ -67,7 +82,7 @@ fun SettingsScreen(
             SettingsGroupCard(Modifier.padding(horizontal = 16.dp)) {
                 ChipGroup(
                     title = "推理线程",
-                    summary = "天玑 700 建议 2 线程，插电可试 3~4",
+                    summary = "中端设备建议 2 线程，旗舰可试 3~4",
                     labels = listOf("2 线程", "3 线程", "4 线程"),
                     selected = settings.threads - 2,
                     onSelect = { onThreads(it + 2) },
@@ -112,6 +127,21 @@ fun SettingsScreen(
                     accent = MaterialTheme.colorScheme.secondary,
                     onClick = onClearCache,
                 )
+                EntryRow(
+                    title = "崩溃日志",
+                    summary = if (crashLog != null) "有上次闪退记录，点击查看" else "暂无崩溃记录",
+                    icon = {
+                        Icon(
+                            Icons.Outlined.BugReport,
+                            contentDescription = null,
+                            tint = if (crashLog != null) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                    accent = if (crashLog != null) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    onClick = { if (crashLog != null) showCrashDialog = true },
+                )
             }
         }
 
@@ -122,7 +152,7 @@ fun SettingsScreen(
                 EntryRow(
                     title = "DaijinVoiceExtraction",
                     summary = "本地离线人声分离 · ONNX Runtime",
-                    endText = "0.2.0",
+                    endText = "0.3.0",
                     icon = {
                         Icon(
                             Icons.Outlined.Info,
@@ -134,6 +164,42 @@ fun SettingsScreen(
                 )
             }
         }
+    }
+
+    if (showCrashDialog && crashLog != null) {
+        AlertDialog(
+            onDismissRequest = { showCrashDialog = false },
+            title = { Text("上次崩溃日志") },
+            text = {
+                Column(
+                    Modifier
+                        .heightIn(max = 380.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Text(
+                        text = crashLog,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                        as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(
+                        android.content.ClipData.newPlainText("crash", crashLog),
+                    )
+                    showCrashDialog = false
+                }) { Text("复制") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    onClearCrashLog()
+                    showCrashDialog = false
+                }) { Text("清除") }
+            },
+        )
     }
 }
 

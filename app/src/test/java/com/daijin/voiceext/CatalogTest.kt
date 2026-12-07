@@ -20,16 +20,28 @@ class CatalogTest {
     }
 
     @Test
-    fun hq3IsFrequencyDomainWithOfficialDownload() {
+    fun hq3IsFrequencyDomainWithMirrorAndSha() {
         val hq3 = CatalogModels.byId("mdx_inst_hq3")!!
         assertEquals(ModelDomain.FREQUENCY_DOMAIN, hq3.domain)
-        assertTrue(hq3.downloadUrl!!.endsWith("UVR-MDX-NET-Inst_HQ_3.onnx"))
+        assertTrue(hq3.downloadable)
+        assertTrue(hq3.mirrorUrl!!.contains("Daijincy/DaijinVoiceExtraction"))
+        assertTrue(hq3.mirrorUrl!!.endsWith("UVR-MDX-NET-Inst_HQ_3.onnx"))
+        assertNotNull(hq3.upstreamUrl)
+        assertEquals(64, hq3.sha256!!.length)
         assertEquals(2, hq3.stems.size)
     }
 
     @Test
-    fun waveformModelsRequireImport() {
-        assertNull(CatalogModels.byId("mini_bs_roformer_4s")!!.downloadUrl)
-        assertNull(CatalogModels.byId("htdemucs_6s")!!.downloadUrl)
+    fun allModelsHaveMirrorOrImportPath() {
+        CatalogModels.all.forEach { spec ->
+            // 要么有镜像可下载，要么描述里说明导入路径
+            assertTrue(spec.id, spec.downloadable || spec.description.contains("导入"))
+        }
+    }
+
+    @Test
+    fun weightsRepoPointsToOwnerRepo() {
+        assertTrue(CatalogModels.WEIGHTS_REPO.contains("github.com/Daijincy/DaijinVoiceExtraction"))
+        assertTrue(CatalogModels.WEIGHTS_RELEASE.startsWith(CatalogModels.WEIGHTS_REPO))
     }
 }
