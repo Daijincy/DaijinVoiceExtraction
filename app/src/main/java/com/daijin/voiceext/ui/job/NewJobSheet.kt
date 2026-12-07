@@ -1,89 +1,178 @@
 package com.daijin.voiceext.ui.job
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.daijin.voiceext.core.model.AudioSource
 import com.daijin.voiceext.core.model.CatalogModels
 import com.daijin.voiceext.core.ui.OptionChip
+import com.daijin.voiceext.core.ui.SectionTitle
+import com.daijin.voiceext.core.ui.SettingsGroupCard
+import com.daijin.voiceext.data.ModelStore
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * 新建任务弹窗（对标参考 AddEditCourseBottomSheet：
+ * 标题居中、左✕右✓、分组白卡表单）。
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun NewJobSheet(
     audio: AudioSource?,
     selectedModelId: String,
+    modelStates: Map<String, ModelStore.State>,
     onSelectModel: (String) -> Unit,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
+    val selectedReady = modelStates[selectedModelId]?.status == ModelStore.Status.READY
+    val canStart = audio != null && selectedReady
+
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
         ) {
-            Text(
-                text = "新建分离任务",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-
-            Text(
-                text = audio?.let {
-                    val sec = if (it.durationSec > 0) " · ${it.durationSec.toInt()}s" else ""
-                    "${it.displayName}$sec"
-                } ?: "音频：未选择",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 14.dp, bottom = 10.dp),
-            )
-
-            Text(
-                text = "选择模型",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(top = 10.dp),
-            ) {
-                CatalogModels.all.forEach { spec ->
-                    OptionChip(
-                        label = spec.displayName.split(" ").first(),
-                        selected = selectedModelId == spec.id,
-                        onClick = { onSelectModel(spec.id) },
+            // 标题行：✕ 标题 ✓
+            Box(Modifier.fillMaxWidth()) {
+                IconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.CenterStart)) {
+                    Icon(Icons.Filled.Close, contentDescription = "取消")
+                }
+                Text(
+                    text = "新建分离任务",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+                IconButton(
+                    onClick = onConfirm,
+                    enabled = canStart,
+                    modifier = Modifier.align(Alignment.CenterEnd),
+                ) {
+                    Icon(
+                        Icons.Filled.Check,
+                        contentDescription = "开始",
+                        tint = if (canStart) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
                     )
                 }
             }
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            SectionTitle("音频")
+            SettingsGroupCard {
+                Column(Modifier.padding(16.dp)) {
+                    Text(
+                        text = audio?.displayName ?: "未选择",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = audio?.let { a ->
+                            val dur = if (a.durationSec > 0) {
+                                val m = (a.durationSec / 60).toInt()
+                                val s = (a.durationSec % 60).toInt()
+                                "%d:%02d".format(m, s)
+                            } else "时长未知"
+                            val mb = a.sizeBytes / 1_048_576f
+                            "$dur · %.1f MB".format(mb)
+                        } ?: "",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+            }
+
+            SectionTitle("模型")
+            SettingsGroupCard {
+                Column(Modifier.padding(16.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        CatalogModels.all.forEach { spec ->
+                            val ready = modelStates[spec.id]?.status == ModelStore.Status.READY
+                            Box(Modifier.alpha(if (ready) 1f else 0.45f)) {
+                                OptionChip(
+                                    label = shortName(spec.displayName),
+                                    selected = selectedModelId == spec.id,
+                                    onClick = { if (ready) onSelectModel(spec.id) },
+                                )
+                            }
+                        }
+                    }
+                    val hint = when {
+                        selectedReady -> CatalogModels.byId(selectedModelId)?.description ?: ""
+                        else -> "该模型未就绪：请先到「模型库」下载或导入权重"
+                    }
+                    Text(
+                        text = hint,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (selectedReady) MaterialTheme.colorScheme.onSurfaceVariant
+                        else MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = 10.dp),
+                    )
+                }
+            }
+
+            SectionTitle("输出")
+            SettingsGroupCard {
+                Text(
+                    text = "WAV · 44.1kHz · 16bit 立体声 · 完成后试听并导出",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(16.dp),
+                )
+            }
+
+            Button(
+                onClick = onConfirm,
+                enabled = canStart,
+                shape = RoundedCornerShape(18.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 22.dp, bottom = 12.dp),
+                    .padding(top = 20.dp),
             ) {
-                OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) {
-                    Text("取消")
-                }
-                Button(
-                    onClick = onConfirm,
-                    modifier = Modifier.weight(1f),
-                    enabled = audio != null,
-                ) {
-                    Text("开始分离")
-                }
+                Text(
+                    text = if (selectedReady) "开始分离" else "模型未就绪",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                )
             }
         }
     }
+}
+
+private fun shortName(display: String): String = when {
+    display.contains("HQ 3") -> "MDX HQ3"
+    display.contains("RoFormer") -> "RoFormer 4s"
+    display.contains("htdemucs") -> "htdemucs-6s"
+    else -> display
 }

@@ -1,88 +1,193 @@
 package com.daijin.voiceext.ui.job
 
+import android.media.MediaPlayer
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
+import androidx.compose.material.icons.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.daijin.voiceext.core.model.SeparationJob
 import com.daijin.voiceext.core.model.StemKeys
+import com.daijin.voiceext.core.model.StemResult
 import com.daijin.voiceext.core.theme.StemInstrumental
 import com.daijin.voiceext.core.theme.StemOther
 import com.daijin.voiceext.core.theme.StemVocals
+import com.daijin.voiceext.core.ui.LargeTitle
+import java.io.File
 
 @Composable
 fun ResultScreen(
     job: SeparationJob,
     onBack: () -> Unit,
+    onExport: (StemResult, android.net.Uri) -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(
-            text = "分离完成",
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.padding(top = 20.dp),
-        )
-
-        job.stems.forEach { stem ->
-            StemRow(label = stem.label, tint = stemColor(stem.key))
+    var playingKey by remember { mutableStateOf<String?>(null) }
+    val player = remember { MediaPlayer() }
+    DisposableEffect(Unit) {
+        player.setOnCompletionListener { playingKey = null }
+        onDispose {
+            runCatching { player.stop() }
+            player.release()
         }
+    }
 
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.padding(top = 16.dp),
-        ) {
-            OutlinedButton(onClick = onBack, modifier = Modifier.weight(1f)) {
-                Text("返回")
+    var pendingExport by remember { mutableStateOf<StemResult?>(null) }
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("audio/wav"),
+    ) { uri ->
+        val stem = pendingExport
+        if (uri != null && stem != null) onExport(stem, uri)
+        pendingExport = null
+    }
+
+    fun togglePlay(stem: StemResult) {
+        if (playingKey == stem.key) {
+            runCatching { player.pause() }
+            playingKey = null
+        } else {
+            runCatching {
+                player.reset()
+                player.setDataSource(stem.filePath)
+                player.prepare()
+                player.start()
+                playingKey = stem.key
+            }.onFailure { playingKey = null }
+        }
+    }
+
+    val baseName = job.audio.displayName.substringBeforeLast('.')
+
+    LazyColumn(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = {
+                    runCatching { player.stop() }
+                    playingKey = null
+                    onBack()
+                }) {
+                    Icon(
+                        Icons.Outlined.ArrowBack,
+                        contentDescription = "返回",
+                        tint = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
+                LargeTitle("分离完成", job.audio.displayName)
             }
-            Button(
-                onClick = { /* TODO: 导出分轨到用户目录 */ },
-                modifier = Modifier.weight(1f),
-            ) {
-                Text("导出分轨")
-            }
+        }
+        items(job.stems.size) { index ->
+            val stem = job.stems[index]
+            StemCard(
+                stem = stem,
+                playing = playingKey == stem.key,
+                onPlay = { togglePlay(stem) },
+                onExport = {
+                    pendingExport = stem
+                    exportLauncher.launch("${baseName}_${stem.label}.wav")
+                },
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+        }
+        item {
+            Text(
+                text = "分轨暂存在应用缓存，导出后才会保存到所选位置；清理缓存会删除未导出的分轨。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+            )
         }
     }
 }
 
 @Composable
-private fun StemRow(label: String, tint: Color) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(16.dp),
+private fun StemCard(
+    stem: StemResult,
+    playing: Boolean,
+    onPlay: () -> Unit,
+    onExport: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tint = stemColor(stem.key)
+    val sizeMb = remember(stem.filePath) {
+        File(stem.filePath).length() / 1_048_576f
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+    ) {
+        Box(
+            Modifier
+                .size(12.dp)
+                .clip(CircleShape)
+                .background(tint),
+        )
+        Column(
+            Modifier
+                .weight(1f)
+                .padding(start = 12.dp),
         ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    label,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    "试听与导出",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Icon(Icons.Filled.PlayArrow, contentDescription = "试听", tint = tint)
+            Text(
+                text = stem.label,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "WAV · %.1f MB".format(sizeMb),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        IconButton(onClick = onPlay) {
+            Icon(
+                imageVector = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                contentDescription = if (playing) "暂停" else "试听",
+                tint = tint,
+            )
+        }
+        IconButton(onClick = onExport) {
+            Icon(
+                Icons.Outlined.FileDownload,
+                contentDescription = "导出",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

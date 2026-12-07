@@ -2,30 +2,32 @@ package com.daijin.voiceext.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Storage
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.daijin.voiceext.core.model.JobStatus
+import com.daijin.voiceext.core.ui.PillBottomBar
 import com.daijin.voiceext.ui.home.HomeScreen
 import com.daijin.voiceext.ui.job.NewJobSheet
 import com.daijin.voiceext.ui.job.ProcessingScreen
@@ -35,9 +37,14 @@ import com.daijin.voiceext.ui.settings.SettingsScreen
 
 private enum class Overlay { NONE, PROCESSING, RESULT }
 
+private data class ScreenKey(val tab: Int, val overlay: Overlay)
+
 @Composable
 fun MainShell(viewModel: MainViewModel = viewModel()) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val modelStates by viewModel.modelStates.collectAsStateWithLifecycle()
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
 
     val currentJob = uiState.jobs.firstOrNull { it.id == uiState.currentJobId }
     val overlay = when {
@@ -47,88 +54,107 @@ fun MainShell(viewModel: MainViewModel = viewModel()) {
             currentJob.status == JobStatus.CANCELED -> Overlay.NONE
         else -> Overlay.PROCESSING
     }
+    val screenKey = ScreenKey(uiState.currentTab, overlay)
 
     val audioPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.GetContent(),
+        ActivityResultContracts.OpenDocument(),
     ) { uri ->
         uri?.let(viewModel::pickAudio)
     }
 
-    Scaffold(
-        bottomBar = {
-            NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surface,
-                tonalElevation = 0.dp,
-            ) {
-                NavItem(0, "任务", Icons.Outlined.Home, uiState.currentTab == 0) {
-                    viewModel.setTab(0)
-                    viewModel.clearCurrent()
-                }
-                NavItem(1, "模型库", Icons.Outlined.Storage, uiState.currentTab == 1) {
-                    viewModel.setTab(1)
-                }
-                NavItem(2, "设置", Icons.Outlined.Settings, uiState.currentTab == 2) {
-                    viewModel.setTab(2)
-                }
-            }
-        },
-    ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
-            when (overlay) {
-                Overlay.NONE -> when (uiState.currentTab) {
-                    1 -> ModelsScreen()
-                    2 -> SettingsScreen()
+    LaunchedEffect(uiState.notice) {
+        uiState.notice?.let {
+            snackbar.showSnackbar(it)
+            viewModel.consumeNotice()
+        }
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
+        Crossfade(
+            targetState = screenKey,
+            animationSpec = tween(220),
+            label = "screen",
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding(),
+        ) { key ->
+            when (key.overlay) {
+                Overlay.NONE -> when (key.tab) {
+                    1 -> ModelsScreen(
+                        states = modelStates,
+                        onDownload = viewModel::downloadModel,
+                        onImport = viewModel::importModel,
+                        onRemove = viewModel::removeModel,
+                    )
+                    2 -> SettingsScreen(
+                        settings = settings,
+                        onTheme = viewModel::setTheme,
+                        onHaptic = viewModel::setHaptic,
+                        onThreads = viewModel::setThreads,
+                        onOverlap = viewModel::setOverlap,
+                        onClearCache = viewModel::clearCache,
+                    )
                     else -> HomeScreen(
                         jobs = uiState.jobs,
-                        onImportClick = { audioPicker.launch("audio/*") },
+                        onImportClick = { audioPicker.launch(arrayOf("audio/*")) },
+                        onOpenJob = viewModel::openJob,
+                        onDeleteJob = viewModel::deleteJob,
+                        modifier = Modifier.padding(bottom = 96.dp),
                     )
                 }
                 Overlay.PROCESSING -> currentJob?.let { job ->
-                    ProcessingScreen(
-                        job = job,
-                        onCancel = viewModel::cancelCurrent,
-                    )
+                    ProcessingScreen(job = job, onCancel = viewModel::cancelCurrent)
                 }
                 Overlay.RESULT -> currentJob?.let { job ->
                     ResultScreen(
                         job = job,
-                        onBack = {
-                            viewModel.clearCurrent()
-                        },
+                        onBack = viewModel::clearCurrent,
+                        onExport = viewModel::exportStem,
                     )
                 }
             }
         }
+
+        if (overlay == Overlay.NONE) {
+            PillBottomBar(
+                tabs = listOf(
+                    "任务" to Icons.Outlined.GraphicEq,
+                    "模型库" to Icons.Outlined.Storage,
+                    "设置" to Icons.Outlined.Settings,
+                ),
+                selected = uiState.currentTab,
+                onSelect = { tab ->
+                    viewModel.setTab(tab)
+                    viewModel.clearCurrent()
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 18.dp),
+            )
+        }
+
+        SnackbarHost(
+            hostState = snackbar,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 92.dp),
+        )
     }
 
     if (uiState.pendingAudio != null) {
         NewJobSheet(
             audio = uiState.pendingAudio,
             selectedModelId = uiState.selectedModelId,
+            modelStates = modelStates,
             onSelectModel = viewModel::selectModel,
-            onDismiss = { viewModel.pickAudioDismissed() },
+            onDismiss = viewModel::pickAudioDismissed,
             onConfirm = viewModel::confirmJob,
         )
     }
-}
-
-@Composable
-private fun RowScope.NavItem(
-    index: Int,
-    label: String,
-    icon: ImageVector,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    NavigationBarItem(
-        selected = selected,
-        onClick = onClick,
-        icon = { Icon(icon, contentDescription = label) },
-        label = { Text(label) },
-        colors = NavigationBarItemDefaults.colors(
-            selectedIconColor = MaterialTheme.colorScheme.primary,
-            selectedTextColor = MaterialTheme.colorScheme.primary,
-            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-        ),
-    )
 }

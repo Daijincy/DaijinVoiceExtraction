@@ -1,115 +1,210 @@
 package com.daijin.voiceext.ui.home
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AudioFile
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Inbox
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.daijin.voiceext.core.model.CatalogModels
 import com.daijin.voiceext.core.model.JobStatus
 import com.daijin.voiceext.core.model.SeparationJob
+import com.daijin.voiceext.core.ui.LargeTitle
+import com.daijin.voiceext.core.ui.SectionTitle
+import com.daijin.voiceext.core.ui.StatusChip
+import com.daijin.voiceext.core.theme.StemInstrumental
+import com.daijin.voiceext.core.theme.StemVocals
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun HomeScreen(
     jobs: List<SeparationJob>,
     onImportClick: () -> Unit,
+    onOpenJob: (String) -> Unit,
+    onDeleteJob: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier.fillMaxSize()) {
-        Text(
-            text = "分离任务",
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 16.dp),
-        )
+    val haptic = LocalHapticFeedback.current
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 24.dp),
+    ) {
+        item {
+            LargeTitle("人声分离", "本地离线 · 三模型引擎 · 天玑 700 可跑")
+        }
 
-        Button(
-            onClick = onImportClick,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-            ),
-            shape = RoundedCornerShape(18.dp),
-        ) {
-            Icon(Icons.Outlined.AudioFile, contentDescription = null)
-            Text("  选择音频开始分离", style = MaterialTheme.typography.titleMedium)
+        item {
+            // 渐变主操作卡
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                MaterialTheme.colorScheme.primary,
+                                MaterialTheme.colorScheme.tertiary,
+                            ),
+                        ),
+                    )
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onImportClick()
+                    }
+                    .padding(20.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Outlined.AudioFile,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(34.dp),
+                    )
+                    Column(Modifier.padding(start = 16.dp)) {
+                        Text(
+                            "选择音频开始分离",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                        )
+                        Text(
+                            "支持 MP3 / FLAC / M4A / WAV",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.White.copy(alpha = 0.85f),
+                        )
+                    }
+                }
+            }
         }
 
         if (jobs.isEmpty()) {
-            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        Icons.Outlined.Inbox,
-                        contentDescription = null,
-                        modifier = Modifier.size(56.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        "还没有分离任务",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 12.dp),
-                    )
-                    Text(
-                        "选择一首歌曲，提取干净人声或伴奏",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
+            item {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 72.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            Icons.Outlined.Inbox,
+                            contentDescription = null,
+                            modifier = Modifier.size(52.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                        )
+                        Text(
+                            "还没有分离任务",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 12.dp),
+                        )
+                        Text(
+                            "选择一首歌，提取干净人声或伴奏",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
                 }
             }
         } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                items(jobs.size) { index ->
-                    JobCard(jobs[index])
-                }
+            item { SectionTitle("任务 · ${jobs.size}") }
+            items(jobs.size) { index ->
+                val job = jobs[jobs.size - 1 - index] // 新任务在前
+                JobCard(
+                    job = job,
+                    onClick = { onOpenJob(job.id) },
+                    onDelete = { onDeleteJob(job.id) },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp),
+                )
             }
         }
     }
 }
 
 @Composable
-private fun JobCard(job: SeparationJob) {
+private fun JobCard(
+    job: SeparationJob,
+    onClick: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val model = CatalogModels.byId(job.modelId)
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp)) {
+    val (statusText, statusColor) = when (job.status) {
+        JobStatus.QUEUED -> "排队中" to MaterialTheme.colorScheme.onSurfaceVariant
+        JobStatus.PROCESSING -> "处理中" to MaterialTheme.colorScheme.primary
+        JobStatus.DONE -> "已完成" to StemVocals
+        JobStatus.FAILED -> "失败" to MaterialTheme.colorScheme.error
+        JobStatus.CANCELED -> "已取消" to MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val timeText = remember(job.createdAt) {
+        SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(job.createdAt))
+    }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .clickable(enabled = job.status != JobStatus.QUEUED, onClick = onClick)
+            .padding(start = 16.dp, end = 6.dp, top = 14.dp, bottom = 14.dp),
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = job.audio.displayName,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                StatusChip(statusText, statusColor)
+                IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        Icons.Outlined.DeleteOutline,
+                        contentDescription = "删除任务",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
             Text(
-                job.audio.displayName,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-            )
-            Text(
-                model?.displayName ?: job.modelId,
+                text = "${model?.displayName ?: job.modelId} · $timeText",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(end = 10.dp, top = 2.dp),
             )
             when (job.status) {
                 JobStatus.PROCESSING, JobStatus.QUEUED -> {
@@ -117,27 +212,30 @@ private fun JobCard(job: SeparationJob) {
                         progress = { job.progress },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 12.dp),
+                            .padding(top = 10.dp, end = 10.dp),
+                    )
+                    Text(
+                        text = job.stage.ifEmpty { "等待调度" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp),
                     )
                 }
                 JobStatus.DONE -> Text(
-                    "已完成 · ${job.stems.size} 条分轨",
+                    text = "${job.stems.size} 条分轨 · 点击查看与导出",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(top = 8.dp),
+                    color = StemInstrumental,
+                    modifier = Modifier.padding(top = 6.dp),
                 )
                 JobStatus.FAILED -> Text(
-                    job.error ?: "分离失败",
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = job.error ?: "分离失败",
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(top = 8.dp),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 6.dp, end = 10.dp),
                 )
-                JobStatus.CANCELED -> Text(
-                    "已取消",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
+                JobStatus.CANCELED -> Unit
             }
         }
     }

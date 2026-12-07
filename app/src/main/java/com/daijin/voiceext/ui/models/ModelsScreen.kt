@@ -1,5 +1,8 @@
 package com.daijin.voiceext.ui.models
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,47 +13,83 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.background
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.daijin.voiceext.core.model.CatalogModels
 import com.daijin.voiceext.core.model.ModelSpec
 import com.daijin.voiceext.core.model.ModelTier
+import com.daijin.voiceext.core.ui.LargeTitle
+import com.daijin.voiceext.core.ui.StatusChip
+import com.daijin.voiceext.data.ModelStore
 
 @Composable
-fun ModelsScreen(modifier: Modifier = Modifier) {
+fun ModelsScreen(
+    states: Map<String, ModelStore.State>,
+    onDownload: (String) -> Unit,
+    onImport: (String, android.net.Uri) -> Unit,
+    onRemove: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var pendingImportId by remember { mutableStateOf<String?>(null) }
+    val importPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        val id = pendingImportId
+        if (uri != null && id != null) onImport(id, uri)
+        pendingImportId = null
+    }
+
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(bottom = 120.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item {
-            Text(
-                text = "模型库",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.padding(top = 20.dp, bottom = 4.dp),
-            )
-        }
+        item { LargeTitle("模型库", "权重保存在本机，分离全程离线") }
         items(CatalogModels.all.size) { index ->
-            ModelCard(CatalogModels.all[index])
+            val spec = CatalogModels.all[index]
+            ModelCard(
+                spec = spec,
+                state = states[spec.id] ?: ModelStore.State(),
+                onDownload = { onDownload(spec.id) },
+                onImport = {
+                    pendingImportId = spec.id
+                    importPicker.launch(arrayOf("*/*"))
+                },
+                onRemove = { onRemove(spec.id) },
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
         }
     }
 }
 
 @Composable
-private fun ModelCard(spec: ModelSpec) {
+private fun ModelCard(
+    spec: ModelSpec,
+    state: ModelStore.State,
+    onDownload: () -> Unit,
+    onImport: () -> Unit,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(20.dp))
             .background(MaterialTheme.colorScheme.surface)
             .padding(16.dp),
     ) {
@@ -78,6 +117,62 @@ private fun ModelCard(spec: ModelSpec) {
         )
 
         MetaRow(spec)
+
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 14.dp),
+        ) {
+            when (state.status) {
+                ModelStore.Status.READY -> Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    StatusChip("已就绪 · ${state.sizeMb} MB", MaterialTheme.colorScheme.primary)
+                    Box(Modifier.weight(1f))
+                    TextButton(onClick = onRemove) { Text("移除") }
+                }
+                ModelStore.Status.DOWNLOADING -> Column(Modifier.fillMaxWidth()) {
+                    LinearProgressIndicator(
+                        progress = { state.progress },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = "下载中 ${(state.progress * 100).toInt()}%",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+                else -> Column(Modifier.fillMaxWidth()) {
+                    if (state.status == ModelStore.Status.FAILED && state.error != null) {
+                        Text(
+                            text = state.error,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (spec.downloadUrl != null) {
+                            Button(onClick = onDownload) {
+                                Text("下载 · ${spec.downloadSizeMb} MB")
+                            }
+                        } else {
+                            OutlinedButton(onClick = onImport) { Text("导入 ONNX") }
+                        }
+                    }
+                    if (spec.downloadUrl == null) {
+                        Text(
+                            text = "官方仅发布 ckpt 权重，仓库 tools/ 提供 ONNX 转换脚本",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -88,19 +183,7 @@ private fun TierBadge(tier: ModelTier) {
         ModelTier.HIGH_QUALITY -> MaterialTheme.colorScheme.tertiary
         ModelTier.MULTI_STEM -> MaterialTheme.colorScheme.secondary
     }
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(color.copy(alpha = 0.14f))
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-    ) {
-        Text(
-            text = tier.label,
-            style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.Medium,
-            color = color,
-        )
-    }
+    StatusChip(tier.label, color)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -128,6 +211,7 @@ private fun MetaChip(text: String) {
         Text(
             text = text,
             style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }

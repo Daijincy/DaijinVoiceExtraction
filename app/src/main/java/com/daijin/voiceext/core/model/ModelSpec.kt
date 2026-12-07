@@ -33,6 +33,10 @@ data class ModelSpec(
     /** 可输出分轨 */
     val stems: List<String>,
     val description: String,
+    /** 官方 ONNX 直链；null 表示需用户导入自行转换的 ONNX 权重 */
+    val downloadUrl: String? = null,
+    /** 下载体积提示 */
+    val downloadSizeMb: Int = 0,
 )
 
 object CatalogModels {
@@ -49,6 +53,8 @@ object CatalogModels {
             estRtf = "0.7 ~ 1.5",
             stems = listOf("人声", "伴奏"),
             description = "干净度与稳定性最均衡，社区适配最多，低配设备优先选它。",
+            downloadUrl = "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_HQ_3.onnx",
+            downloadSizeMb = 64,
         ),
         ModelSpec(
             id = "mini_bs_roformer_4s",
@@ -61,7 +67,7 @@ object CatalogModels {
             peakMemoryMb = 680,
             estRtf = "2 ~ 4",
             stems = listOf("人声", "伴奏"),
-            description = "人声上限更高，但 Attention 计算更慢，建议插电、后台清空后使用。",
+            description = "人声上限更高，但 Attention 计算更慢。官方仅发布 ckpt，需转换 ONNX 后导入（仓库 tools/ 有脚本）。",
         ),
         ModelSpec(
             id = "htdemucs_6s",
@@ -74,7 +80,7 @@ object CatalogModels {
             peakMemoryMb = 1200,
             estRtf = "2.5 ~ 5",
             stems = listOf("人声", "鼓", "贝斯", "其他"),
-            description = "一次出多轨，适合需要鼓/贝斯单独提取的场景；人声单轨不是它的强项。",
+            description = "一次出多轨（鼓/贝斯/其他）。官方仅发布 ckpt，需转换 ONNX 后导入；内存占用最高。",
         ),
     )
 

@@ -6,6 +6,7 @@
     <application
         android:name=".DaijinApp"
         android:label="@string/app_name"
+        android:largeHeap="true"
         android:theme="@style/Theme.DaijinVoice"
         android:supportsRtl="true">
 

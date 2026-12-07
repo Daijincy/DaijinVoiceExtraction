@@ -1,0 +1,91 @@
+package com.daijin.voiceext.core.dsp
+
+import kotlin.math.cos
+
+/**
+ * 频谱：re/im[bin][frame]，bins = nFft/2+1（synthesize 允许更少的 bins，缺失视为 0）。
+ */
+class Spectrogram(
+    val re: Array<FloatArray>,
+    val im: Array<FloatArray>,
+    val frames: Int,
+    val bins: Int,
+)
+
+/**
+ * STFT / iSTFT：周期 Hann 窗，center 反射补边。
+ * 合成端再做一次窗 + 窗平方归一（weighted OLA），保证任意 hop 下精确重建。
+ */
+class Stft(val nFft: Int, val hop: Int) {
+
+    val bins: Int = nFft / 2 + 1
+    private val window = FloatArray(nFft) { i ->
+        (0.5 - 0.5 * cos(2.0 * Math.PI * i / nFft)).toFloat()
+    }
+
+    fun frameCount(sampleCount: Int): Int = sampleCount / hop + 1
+
+    fun analyze(mono: FloatArray): Spectrogram {
+        val t = frameCount(mono.size)
+        val re = Array(bins) { FloatArray(t) }
+        val im = Array(bins) { FloatArray(t) }
+        val bufR = DoubleArray(nFft)
+        val bufI = DoubleArray(nFft)
+        val half = nFft / 2
+        val n = mono.size
+        for (f in 0 until t) {
+            val start = f * hop - half
+            for (i in 0 until nFft) {
+                val idx = start + i
+                val s = when {
+                    idx < 0 -> if (-idx < n) mono[-idx] else 0f
+                    idx >= n -> {
+                        val mirror = 2 * n - 2 - idx
+                        if (mirror in 0 until n) mono[mirror] else 0f
+                    }
+                    else -> mono[idx]
+                }
+                bufR[i] = (s * window[i]).toDouble()
+                bufI[i] = 0.0
+            }
+            Fft.forward(bufR, bufI)
+            for (b in 0 until bins) {
+                re[b][f] = bufR[b].toFloat()
+                im[b][f] = bufI[b].toFloat()
+            }
+        }
+        return Spectrogram(re, im, t, bins)
+    }
+
+    fun synthesize(spec: Spectrogram, length: Int): FloatArray {
+        val out = DoubleArray(length + nFft)
+        val norm = DoubleArray(length + nFft)
+        val bufR = DoubleArray(nFft)
+        val bufI = DoubleArray(nFft)
+        for (f in 0 until spec.frames) {
+            for (b in 0 until nFft) {
+                val src = if (b < bins) b else nFft - b
+                if (src < spec.bins) {
+                    val sign = if (b < bins) 1.0 else -1.0
+                    bufR[b] = spec.re[src][f].toDouble()
+                    bufI[b] = sign * spec.im[src][f].toDouble()
+                } else {
+                    bufR[b] = 0.0
+                    bufI[b] = 0.0
+                }
+            }
+            Fft.inverse(bufR, bufI)
+            val start = f * hop
+            for (i in 0 until nFft) {
+                val w = window[i].toDouble()
+                out[start + i] += bufR[i] * w
+                norm[start + i] += w * w
+            }
+        }
+        val half = nFft / 2
+        return FloatArray(length) { i ->
+            val d = norm[i + half]
+            (if (d < 1e-8) out[i + half] else out[i + half] / d).toFloat()
+        }
+    }
+}

@@ -15,6 +15,8 @@ data class SeparationJob(
     val modelId: String,
     val status: JobStatus,
     val progress: Float = 0f,
+    /** 当前阶段文案（解码 / 推理 x/y 块 / 写盘…） */
+    val stage: String = "",
     val stems: List<StemResult> = emptyList(),
     val createdAt: Long = System.currentTimeMillis(),
     val error: String? = null,
