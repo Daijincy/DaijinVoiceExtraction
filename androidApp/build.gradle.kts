@@ -243,8 +243,11 @@ val buildRustJniLibs = tasks.register<Exec>("buildRustJniLibs") {
 
 // Rust 本地库是运行时必需项：缺工具链时在 preBuild 直接失败。
 // 只在配置阶段禁用任务，保证 `gradlew tasks` / IDE 同步不受影响。
-if (rustCargoBinary == null || rustNdkDir == null) {
-    // 取舍：缺 Rust 工具链时跳过 native 加速库，SoftGlass 自动回退 Kotlin 金字塔。
+// 取舍：native 加速库默认不编（CI 无 cargo-ndk），SoftGlass 自动回退 Kotlin 金字塔。
+// 需要时用 -Pnexio.rust=true 显式开启（要求 cargo + cargo-ndk + NDK）。
+val rustEnabled = (project.findProperty("nexio.rust") as String?)?.toBoolean() == true &&
+    rustCargoBinary != null && rustNdkDir != null
+if (!rustEnabled) {
     buildRustJniLibs.configure { enabled = false }
 }
 
