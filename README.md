@@ -1,69 +1,106 @@
-# DaijinVoiceExtraction
+<div align="center">
 
-本地离线的安卓人声分离工具。不上传音频，模型在本机推理；面向中端安卓设备做了内存与速度取舍，平板限宽自适应。
+<img src="docs/logo.png" width="128" alt="Daijin 人声分离" />
 
-> 状态：**v0.7.0 — 以 NexioSchedule 源码为壳（AGPL-3.0）：原版 OOBE / 液态玻璃 / 主题控件 1:1，后端为本地人声分离**。
-> 权重镜像在 [Releases/models-v1](https://github.com/Daijincy/DaijinVoiceExtraction/releases/tag/models-v1)，App 内下载优先 GH proxy、失效自动切直连，模型页可单独检验每个模型。
+# Daijin 人声分离
+
+**完全本地运行的安卓人声分离工具 —— 音频不出手机，人声与伴奏一次分开。**
+
+[![Build](https://github.com/Daijincy/DaijinVoiceExtraction/actions/workflows/build.yml/badge.svg)](https://github.com/Daijincy/DaijinVoiceExtraction/actions/workflows/build.yml)
+[![Release](https://img.shields.io/github/v/release/Daijincy/DaijinVoiceExtraction)](https://github.com/Daijincy/DaijinVoiceExtraction/releases/latest)
+[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
+![Platform](https://img.shields.io/badge/Android-8.0%2B-brightgreen)
+
+[下载最新版](https://github.com/Daijincy/DaijinVoiceExtraction/releases/latest) · [内置模型](#内置模型) · [隐私承诺](#隐私承诺) · [从源码构建](#从源码构建)
+
+</div>
+
+---
+
+## 这是什么
+
+Daijin 人声分离（DaijinVoiceExtraction）是一款**离线**人声分离 App：导入一首歌或一段视频，在本机用神经网络把**人声**和**伴奏**分成两条独立音轨，可分别试听、导出 WAV。做翻唱、扒伴奏、混音素材、消音练唱，都不用把文件传给任何服务器。
+
+界面与交互整体移植自开源课程表应用 [NexioSchedule](https://github.com/HaoZai000/NexioSchedule)（AGPL-3.0）：同一套 HyperOS 风格引导流程、SKSL 折射液态玻璃底栏、miuix 主题控件与弹簧动效，后端换成了本地音频分离引擎。
+
+## 功能亮点
+
+- **本地推理，零上传**：解码、重采样、STFT、神经网络推理、混叠导出全部在手机内完成；断网也能分离（联网仅用于下载模型权重）。
+- **三种模型，按需选择**
+  - `UVR-MDX-NET Inst HQ 3` —— 64 MB 轻量主力，人声/伴奏两轨，速度最快；
+  - `Mini-BS-RoFormer 4s` —— 波形域高质量两轨；
+  - `htdemucs 6s` —— 人声 / 鼓 / 贝斯 / 其他四轨，适合做混音素材。
+- **音频视频都能来**：MP3 / FLAC / M4A / WAV 直接导入；MP4 / MKV / MOV 自动抽取音轨。
+- **模型管理**：App 内一键下载（多镜像源 + 直连兜底），SHA-256 完整性校验，支持本地导入权重与单模型「检验」（真实加载 + 试推理 + 耗时报告）。
+- **低内存管线**：逐块局部 STFT + 磁盘 mmap 累加，峰值内存与歌曲长度解耦，长音频不炸堆；任务可随时取消。
+- **原版级 UI**：HyperOS 风格 OOBE 引导（语言 / 隐私协议 / 基础设置 / 完成）、真折射液态玻璃底栏、深浅色主题、平板限宽自适应、五语言（简中 / 繁中 TW / 繁中 HK / 日语 / 英语）。
+- **崩溃可追溯**：全局崩溃捕获落盘，设置页查看 / 复制 / 清除，反馈问题有据可查。
+
+## 隐私承诺
+
+- 不收集任何个人信息，无账号、无统计、无广告 SDK。
+- 音频文件与分离结果**永不离开设备**。
+- 唯一的网络行为：从 GitHub（或其镜像）下载模型权重。
+- 完整条款见 App 内《Daijin 人声分离隐私政策》。
+
+## 下载与安装
+
+1. 到 [Releases](https://github.com/Daijincy/DaijinVoiceExtraction/releases/latest) 下载 `DaijinVoice-x.y.z.apk`；
+2. 系统要求 **Android 8.0（API 26）及以上**，arm64-v8a / armeabi-v7a；
+3. 首次启动按引导完成设置，进入「模型库」下载至少一个模型（推荐先下 64 MB 的 UVR-MDX-NET）；
+4. 回到「分离」页导入音频 → 选模型与片段 → 开始分离 → 试听 / 导出 WAV。
+
+> 国内网络下载模型慢时，App 会自动在 gh-proxy 镜像与直连之间切换；也可在电脑下载权重后从「模型库 → 导入」本地导入。
 
 ## 内置模型
 
-| 模型 | 档位 | 域 | 分轨 | 权重获取 | 估算峰值内存 | 估算 RTF |
-|---|---|---|---|---|---|---|
-| UVR-MDX-NET Inst HQ 3 | 推荐（人声主力） | 频域复数 | 人声 / 伴奏 | App 内下载（64 MB，自有仓库镜像 + SHA256 校验） | ≈500 MB | 0.7 ~ 1.5 |
-| Mini-BS-RoFormer 4s | 高质量 | 波形 | 人声 / 伴奏 | App 内下载转换版 / 自行导入 | ≈700 MB | 2 ~ 4 |
-| htdemucs-6s | 多轨 | 波形 | 人声 / 鼓 / 贝斯 / 其他 | App 内下载转换版 / 自行导入 | ≈1200 MB | 2.5 ~ 5 |
+| 模型 | 档位 | 分轨 | 权重大小 | 估算峰值内存 | 估算 RTF* |
+|---|---|---|---|---|---|
+| UVR-MDX-NET Inst HQ 3 | 推荐主力 | 人声 / 伴奏 | 64 MB | ≈500 MB | 0.7 ~ 1.5 |
+| Mini-BS-RoFormer 4s | 高质量 | 人声 / 伴奏 | 647 MB | ≈700 MB | 2 ~ 4 |
+| htdemucs 6s | 多轨 | 人声 / 鼓 / 贝斯 / 其他 | 246 MB | ≈1.2 GB | 2.5 ~ 5 |
 
-> 内存与 RTF 为中端设备估算值，最终以真机实测为准。
+\* RTF = 处理时长 / 音频时长，中端设备估算值，以真机实测为准。权重镜像与 SHA-256 见 [models-v1](https://github.com/Daijincy/DaijinVoiceExtraction/releases/tag/models-v1)。
 
-## v0.3.0 变更
+## 从源码构建
 
-- **闪退修复（内存管线重写）**
-  - 解码器：装箱 ArrayList → 原生 FloatArray 倍增扩容；适配 FLOAT PCM 输出与输出格式变化；死循环保护
-  - MDX 引擎：全曲 STFT（>1GB 堆）→ **逐块局部 STFT**，峰值堆内存与歌曲长度解耦
-  - 波形引擎：累加器改 **磁盘 mmap（off-heap）**，逐轨 finish→写盘→释放；guitar/piano 共享 other 累加器
-  - 全局崩溃捕获落盘，设置页可查看/复制/清除崩溃日志
-- **UI（再学 NexioSchedule）**
-  - 真玻璃底栏：GraphicsLayer 记录内容 + RenderEffect 背景模糊（API 31+），低版本降级半透明；高光描边 + 选中滑块弹簧动效
-  - OOBE 四页引导：欢迎 / 离线隐私 / 模型准备（内联下载）/ 完成
-  - miuix 式按压缩放（弹簧）+ 无涟漪点击 + 触感；卡片圆角统一 24dp
-  - 平板内容限宽 640dp 居中；移除设备特定文案
-- **模型管理**
-  - 多源下载：ghproxy.net → gh-proxy.com → 自有仓库直连 → 上游直连；下载后 SHA256 校验
-  - 模型页标注权重源仓库链接（下载失效兜底）；每个模型支持导入与**单独检验**（session 加载 + dummy 推理 + 形状/耗时/SHA256 报告）
+工具链：JDK 25 · AGP 9.4 · Kotlin 2.4 · Gradle 9.9（wrapper 自带）· compileSdk 37。
 
-## 功能
+```bash
+git clone https://github.com/Daijincy/DaijinVoiceExtraction.git
+cd DaijinVoiceExtraction
 
-- 选音频（SAF，持久化读权限）→ 选模型 → 分块推理 → 分轨试听 → 导出 WAV
-- MDX 频域管线：解码 → sinc 重采样 44.1k → 逐块 STFT(6144/1024) → ONNX → iSTFT → Hann 磁盘重叠相加
-- ONNX Runtime Mobile：XNNPACK EP 优先、CPU 回退，线程/重叠可调
-- 任务取消（分块边界生效）、失败原因展示、缓存清理、设置持久化
+# 单元测试（DSP / 管线 / 壳层，1000+ 用例）
+./gradlew :androidApp:testDebugUnitTest :core:jvmTest
+
+# 打包 debug APK
+./gradlew :androidApp:assembleDebug
+```
+
+- Rust 原生玻璃加速库默认关闭，`-Pnexio.rust=true` 才参与编译；缺 so 时自动回退 Kotlin 实现，视觉一致。
+- CI（GitHub Actions）：每次 push 自动跑全部单测并产出 APK 与测试报告双构件。
 
 ## 技术栈
 
-- Kotlin + Jetpack Compose（Material3），单模块，minSdk 26 / targetSdk 35
-- ONNX Runtime Android 1.19.2；纯 Kotlin DSP（radix-2/3 FFT、weighted-OLA STFT、sinc 重采样）
-- 真玻璃：GraphicsLayer + RenderEffect（自实现，无第三方玻璃库）
-
-## 本地构建与测试
-
-```bash
-gradle :app:testDebugUnitTest   # DSP/管线/目录单测（21 项）
-gradle :app:assembleDebug
-```
-
-CI：push / PR → 单测 → assembleDebug；APK + 测试报告双构件。
+- **UI 壳**：NexioSchedule（AGPL-3.0）整体移植 —— `ui-shared` Compose Multiplatform 界面层 + SoftGlass（SKSL 折射玻璃）+ NexioUI + miuix-blur；
+- **分离引擎**：纯 Kotlin DSP（radix-2/3 FFT、weighted-OLA STFT、sinc 重采样）+ ONNX Runtime Android 1.19.2（XNNPACK 优先，CPU 回退，线程数可调）；
+- **存储**：键值存储 + 磁盘 mmap 累加器，导出 WAV。
 
 ## 已知边界
 
-- MDX 张量通道序 / compensate 按 UVR 导出约定实现，真机听感异常时优先核对该两项。
-- 推理为前台协程，分离时请保持应用前台；前台服务在路线图中。
-- 导出仅 WAV；FLAC/M4A、Room 持久化在路线图中。
+- 分离在前台协程执行，处理时请保持应用前台（前台服务在路线图中）；
+- 导出目前仅 WAV，FLAC / M4A 在路线图中；
+- 大模型（RoFormer / htdemucs）对内存要求较高，低内存设备建议用 UVR-MDX-NET。
 
-## 许可与免责
+## 路线图
 
-- 应用代码分发条款以仓库 `LICENSE` 为准。
-- 各模型权重许可互不相同（部分非商用/署名要求），**分发前必须逐个核查权重授权**。
-## 界面出处与致谢
+- [ ] 前台服务 + 通知栏进度，后台分离
+- [ ] FLAC / M4A 导出与批量任务
+- [ ] 分离历史 Room 持久化与波形预览
+- [ ] 更多模型（karaoke 去和声等）
 
-- 界面设计参考并移植自 **NexioSchedule**（AGPL-3.0，作者 HaoZai000）：液态玻璃底栏的尺寸/弹簧/跟位参数、OOBE 五步流程与 logo 入场时序均以其为蓝本，代码在本工程内用 Compose 原生 GraphicsLayer + RenderEffect 重写实现，未直接复制其源码。按 AGPL-3.0 要求在此声明出处：<https://github.com/HaoZai000/NexioSchedule>
-- 分离算法权重来自 UVR / Demucs / BS-RoFormer 社区公开模型，导出为 ONNX 后由本工程在设备本地推理，全程离线。
+## 许可与致谢
+
+- 本项目代码以 **AGPL-3.0** 发布（见 [LICENSE](LICENSE)）；界面壳源自 [NexioSchedule](https://github.com/HaoZai000/NexioSchedule)，移植与依赖声明见 [NOTICE](NOTICE)。
+- 模型权重各有上游许可（UVR / Demucs 等），仅做格式转换与镜像分发，详见 NOTICE 与 models-v1 发布说明。
+- 感谢 UVR 社区、Demucs 作者与 NexioSchedule 作者的开源工作。
