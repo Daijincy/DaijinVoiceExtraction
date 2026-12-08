@@ -57,6 +57,11 @@ fun SettingsScreen(
 ) {
     var showCrashDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val versionName = remember(context) {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull().orEmpty().ifEmpty { "0.7.2" }
+    }
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(bottom = 120.dp),
@@ -186,9 +191,9 @@ fun SettingsScreen(
         item {
             SettingsGroupCard(Modifier.padding(horizontal = 16.dp)) {
                 EntryRow(
-                    title = "DaijinVoiceExtraction",
+                    title = "Daijin 人声分离",
                     summary = "本地离线人声分离 · ONNX Runtime",
-                    endText = "0.3.0",
+                    endText = versionName,
                     icon = {
                         Icon(
                             Icons.Outlined.Info,

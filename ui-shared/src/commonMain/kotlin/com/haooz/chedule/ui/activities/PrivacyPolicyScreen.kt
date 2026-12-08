@@ -158,7 +158,7 @@ fun PrivacyPolicyScreen(
                 item {
                     Column(modifier = Modifier.fillMaxWidth().padding(start = 14.dp, bottom = 8.dp)) {
                         Text(
-                            text = L("Nexio 课程表 隐私政策", "Nexio Schedule Privacy Policy", "Nexio 課程表 隱私政策", "Nexio 課程表 隱私政策", "Nexio 時間割 プライバシーポリシー")(),
+                            text = L("Daijin 人声分离 隐私政策", "Daijin Voice Privacy Policy", "Daijin 人聲分離 隱私政策", "Daijin 人聲分離 私隱政策", "Daijin 音声分離 プライバシーポリシー")(),
                             fontSize = 24.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = NexioTheme.colorScheme.onSurface
@@ -183,7 +183,13 @@ fun PrivacyPolicyScreen(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
-                            text = L("本政策自 2026 年 10 月 2 日起生效，最近更新于 2026 年 11 月 15 日 · Nexio 课程表", "This policy is effective as of October 2, 2026 and was last updated on November 15, 2026 · Nexio Schedule", "本政策自 2026 年 10 月 2 日起生效，最近更新於 2026 年 11 月 15 日 · Nexio 課程表", "本政策自 2026 年 10 月 2 日起生效，最近更新於 2026 年 11 月 15 日 · Nexio 課程表", "本ポリシーは2026年10月2日から施行され、最終更新日は2026年11月15日です · Nexio 時間割")(),
+                            text = L(
+                                "本政策自 2026 年 10 月 2 日起生效，最近更新于 2026 年 12 月 8 日 · Daijin 人声分离",
+                                "This policy is effective as of October 2, 2026 and was last updated on December 8, 2026 · Daijin Voice",
+                                "本政策自 2026 年 10 月 2 日起生效，最近更新於 2026 年 12 月 8 日 · Daijin 人聲分離",
+                                "本政策自 2026 年 10 月 2 日起生效，最近更新於 2026 年 12 月 8 日 · Daijin 人聲分離",
+                                "本ポリシーは2026年10月2日から施行され、最終更新日は2026年12月8日です · Daijin 音声分離",
+                            )(),
                             fontSize = 12.sp,
                             color = NexioTheme.colorScheme.onSurfaceVariantActions,
                         )
