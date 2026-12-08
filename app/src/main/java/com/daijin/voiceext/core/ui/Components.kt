@@ -215,3 +215,27 @@ fun GroupDivider(modifier: Modifier = Modifier) {
             .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
     )
 }
+
+/** 通用内容卡：大圆角、无重描边，浅色白卡 / 暗色近黑卡（对标参考应用的卡片手感）。 */
+@Composable
+fun SoftCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    val dark = androidx.compose.foundation.isSystemInDarkTheme()
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp)
+    val bg = if (dark) androidx.compose.ui.graphics.Color(0xFF1C1C1E)
+    else androidx.compose.ui.graphics.Color.White
+    androidx.compose.material3.Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = shape,
+        color = bg,
+        tonalElevation = 0.dp,
+        shadowElevation = if (dark) 0.dp else 1.dp,
+        onClick = onClick ?: {},
+        enabled = onClick != null,
+    ) {
+        androidx.compose.foundation.layout.Column(content = content)
+    }
+}

@@ -17,6 +17,7 @@ import com.daijin.voiceext.core.model.SeparationJob
 import com.daijin.voiceext.core.model.StemResult
 import com.daijin.voiceext.data.AppSettings
 import com.daijin.voiceext.data.JobRepository
+import com.daijin.voiceext.data.JobStore
 import com.daijin.voiceext.data.ModelStore
 import com.daijin.voiceext.data.SettingsStore
 import kotlinx.coroutines.CancellationException
@@ -33,7 +34,7 @@ import java.util.UUID
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
-    private val repository = JobRepository()
+    private val repository = JobRepository(JobStore(app))
     private val modelStore = ModelStore(app)
     private val settingsStore = SettingsStore(app)
 
@@ -209,7 +210,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
         try {
             engine.prepare(model)
-            val outputDir = File(getApplication<Application>().cacheDir, "stems/$id")
+            val outputDir = File(getApplication<Application>().filesDir, "separated/$id")
             val result = engine.split(job, outputDir) { progress, stage ->
                 repository.update(id) { it.copy(progress = progress, stage = stage) }
             }

@@ -8,6 +8,7 @@ import com.daijin.voiceext.core.audio.AudioDecoder
 import com.daijin.voiceext.core.audio.DiskOverlapAdder
 import com.daijin.voiceext.core.audio.OverlapAdder
 import com.daijin.voiceext.core.audio.PcmClip
+import com.daijin.voiceext.core.audio.trimRange
 import com.daijin.voiceext.core.audio.WavWriter
 import com.daijin.voiceext.core.dsp.Resampler
 import com.daijin.voiceext.core.model.ModelSpec
@@ -55,7 +56,7 @@ class WaveformEngine(
         onProgress(0.02f, "解码音频")
         val decoded = AudioDecoder(context).decode(job.audio.uri)
         onProgress(0.06f, "重采样 44.1kHz")
-        val clip = Resampler.toStereo(Resampler.resample(decoded.clip, SR))
+        val clip = Resampler.toStereo(Resampler.resample(decoded.clip.trimRange(job.audio.trimStartSec, job.audio.trimEndSec), SR))
         val totalFrames = clip.samples.size / 2
         check(totalFrames > 0) { "音频为空" }
 

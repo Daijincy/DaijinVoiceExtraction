@@ -15,6 +15,17 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.sp
+import androidx.compose.material3.Text
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material3.MaterialTheme
@@ -24,6 +35,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
@@ -31,9 +44,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.daijin.voiceext.core.model.JobStatus
-import com.daijin.voiceext.core.ui.PillBottomBar
+import com.daijin.voiceext.core.ui.LiquidGlassBottomBar
+import com.daijin.voiceext.core.ui.LiquidGlassBottomTab
 import com.daijin.voiceext.core.ui.recordBackdrop
 import com.daijin.voiceext.core.ui.rememberGlassBackdrop
+import com.daijin.voiceext.ui.history.HistoryScreen
 import com.daijin.voiceext.ui.home.HomeScreen
 import com.daijin.voiceext.ui.job.NewJobSheet
 import com.daijin.voiceext.ui.job.ProcessingScreen
@@ -41,7 +56,7 @@ import com.daijin.voiceext.ui.job.ResultScreen
 import com.daijin.voiceext.ui.models.ModelsScreen
 import com.daijin.voiceext.ui.settings.SettingsScreen
 
-private enum class Overlay { NONE, PROCESSING, RESULT }
+private enum class Overlay { NONE, PROCESSING, RESULT, SETTINGS }
 
 private data class ScreenKey(val tab: Int, val overlay: Overlay)
 
@@ -54,8 +69,10 @@ fun MainShell(viewModel: MainViewModel = viewModel()) {
     val backdrop = rememberGlassBackdrop()
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
+    var settingsOpen by remember { mutableStateOf(false) }
     val currentJob = uiState.jobs.firstOrNull { it.id == uiState.currentJobId }
     val overlay = when {
+        settingsOpen -> Overlay.SETTINGS
         currentJob == null -> Overlay.NONE
         currentJob.status == JobStatus.DONE -> Overlay.RESULT
         currentJob.status == JobStatus.FAILED ||
@@ -111,24 +128,30 @@ fun MainShell(viewModel: MainViewModel = viewModel()) {
                             onVerify = viewModel::verifyModel,
                             onDismissVerify = viewModel::dismissVerifyReport,
                         )
-                        2 -> SettingsScreen(
-                            settings = settings,
-                            crashLog = uiState.crashLog,
-                            onTheme = viewModel::setTheme,
-                            onHaptic = viewModel::setHaptic,
-                            onThreads = viewModel::setThreads,
-                            onOverlap = viewModel::setOverlap,
-                            onClearCache = viewModel::clearCache,
-                            onClearCrashLog = viewModel::clearCrashLog,
+                        2 -> HistoryScreen(
+                            jobs = uiState.jobs,
+                            onOpen = viewModel::openJob,
+                            onDelete = viewModel::deleteJob,
+                            modifier = Modifier.padding(bottom = 96.dp),
                         )
                         else -> HomeScreen(
                             jobs = uiState.jobs,
-                            onImportClick = { audioPicker.launch(arrayOf("audio/*")) },
+                            onImportClick = { audioPicker.launch(arrayOf("audio/*", "video/*")) },
                             onOpenJob = viewModel::openJob,
                             onDeleteJob = viewModel::deleteJob,
                             modifier = Modifier.padding(bottom = 96.dp),
                         )
                     }
+                    Overlay.SETTINGS -> SettingsScreen(
+                        settings = settings,
+                        crashLog = uiState.crashLog,
+                        onTheme = viewModel::setTheme,
+                        onHaptic = viewModel::setHaptic,
+                        onThreads = viewModel::setThreads,
+                        onOverlap = viewModel::setOverlap,
+                        onClearCache = viewModel::clearCache,
+                        onClearCrashLog = viewModel::clearCrashLog,
+                    )
                     Overlay.PROCESSING -> currentJob?.let { job ->
                         ProcessingScreen(job = job, onCancel = viewModel::cancelCurrent)
                     }
@@ -144,24 +167,63 @@ fun MainShell(viewModel: MainViewModel = viewModel()) {
         }
 
         if (overlay == Overlay.NONE) {
-            PillBottomBar(
-                tabs = listOf(
-                    "任务" to Icons.Outlined.GraphicEq,
-                    "模型库" to Icons.Outlined.Storage,
-                    "设置" to Icons.Outlined.Settings,
-                ),
-                selected = uiState.currentTab,
-                onSelect = { tab ->
+            LiquidGlassBottomBar(
+                selectedTabIndex = { uiState.currentTab },
+                onTabSelected = { tab ->
                     viewModel.setTab(tab)
                     viewModel.clearCurrent()
                 },
                 backdrop = backdrop,
+                tabsCount = 3,
                 isDark = isDark,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .widthIn(max = 520.dp)
                     .navigationBarsPadding()
-                    .padding(bottom = 18.dp),
-            )
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+            ) {
+                LiquidGlassBottomTab(onClick = {
+                    viewModel.setTab(0); viewModel.clearCurrent()
+                }) {
+                    BottomTabContent("分离", Icons.Outlined.GraphicEq, uiState.currentTab == 0)
+                }
+                LiquidGlassBottomTab(onClick = {
+                    viewModel.setTab(1); viewModel.clearCurrent()
+                }) {
+                    BottomTabContent("模型库", Icons.Outlined.Storage, uiState.currentTab == 1)
+                }
+                LiquidGlassBottomTab(onClick = {
+                    viewModel.setTab(2); viewModel.clearCurrent()
+                }) {
+                    BottomTabContent("历史", Icons.Outlined.History, uiState.currentTab == 2)
+                }
+            }
+
+            if (settingsOpen) {
+                IconButton(
+                    onClick = { settingsOpen = false },
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .statusBarsPadding()
+                        .padding(start = 8.dp, top = 6.dp),
+                ) {
+                    Icon(Icons.Outlined.ArrowBack, contentDescription = "返回")
+                }
+            }
+
+            // 设置入口：右上角玻璃圆钮
+            if (uiState.currentTab == 0) {
+                IconButton(
+                    onClick = { settingsOpen = true },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(end = 12.dp, top = 6.dp),
+                ) {
+                    Icon(Icons.Outlined.Settings, contentDescription = "设置")
+                }
+            }
         }
 
         SnackbarHost(
@@ -183,4 +245,22 @@ fun MainShell(viewModel: MainViewModel = viewModel()) {
             onConfirm = viewModel::confirmJob,
         )
     }
+}
+
+/** 底栏单个 Tab 的图标 + 文案（选中态加重）。 */
+@Composable
+private fun BottomTabContent(label: String, icon: ImageVector, selected: Boolean) {
+    Icon(
+        imageVector = icon,
+        contentDescription = label,
+        modifier = Modifier.size(22.dp),
+        tint = if (selected) MaterialTheme.colorScheme.onSurface
+        else MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Text(
+        text = label,
+        fontSize = 11.sp,
+        color = if (selected) MaterialTheme.colorScheme.onSurface
+        else MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
