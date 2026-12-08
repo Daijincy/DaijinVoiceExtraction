@@ -11,7 +11,7 @@
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/Android-8.0%2B-brightgreen)
 
-[下载最新版](https://github.com/Daijincy/DaijinVoiceExtraction/releases/latest) · [内置模型](#内置模型) · [隐私承诺](#隐私承诺) · [从源码构建](#从源码构建)
+[官网](https://daijincy.github.io/DaijinVoiceExtraction/) · [下载最新版](https://github.com/Daijincy/DaijinVoiceExtraction/releases/latest) · [内置模型](#内置模型) · [隐私承诺](#隐私承诺) · [从源码构建](#从源码构建)
 
 </div>
 

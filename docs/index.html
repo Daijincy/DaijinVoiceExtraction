@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Daijin 人声分离 · 完全本地运行的安卓人声分离工具</title>
+<meta name="description" content="导入一首歌或一段视频，在本机把人声与伴奏分成独立音轨。零上传、断网可用、三模型可选。Android 8.0+。">
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Serif+SC:wght@400;600;700;900&display=swap">
+<style>
+/* ===== 基础：强制宋体 ===== */
+:root{
+  --ink:#1c1a17;
+  --ink-2:#5c564d;
+  --ink-3:#8a8378;
+  --paper:#faf7f1;
+  --paper-2:#f3eee5;
+  --line:#e2dccf;
+  --orange:#f0762b;
+  --magenta:#c2497f;
+  --violet:#6d4fd1;
+  --blue:#2f7fe0;
+  --grad:linear-gradient(100deg,var(--orange),var(--magenta) 38%,var(--violet) 68%,var(--blue));
+  --serif:"SimSun","Songti SC","STSong","Noto Serif SC","NSimSun","Noto Serif CJK SC",serif;
+}
+*{margin:0;padding:0;box-sizing:border-box;font-family:var(--serif);}
+html{scroll-behavior:smooth;}
+body{background:var(--paper);color:var(--ink);line-height:1.75;-webkit-font-smoothing:antialiased;overflow-x:hidden;}
+::selection{background:rgba(109,79,209,.18);}
+a{color:inherit;text-decoration:none;}
+img{display:block;max-width:100%;}
+.wrap{max-width:1120px;margin:0 auto;padding:0 24px;}
+
+/* ===== 滚动进度条 ===== */
+#progress{position:fixed;top:0;left:0;height:2px;width:0;background:var(--grad);z-index:60;transition:width .1s linear;}
+
+/* ===== 移动端悬浮下载 ===== */
+#float-dl{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translate(-50%,80px);z-index:55;background:var(--ink);color:var(--paper);border-radius:999px;padding:12px 26px;font-size:14px;font-weight:700;letter-spacing:.06em;box-shadow:0 14px 30px -12px rgba(28,26,23,.6);opacity:0;transition:transform .35s ease,opacity .35s ease;display:none;align-items:center;gap:8px;}
+#float-dl.show{transform:translate(-50%,0);opacity:1;}
+#float-dl .dot{width:7px;height:7px;border-radius:50%;background:var(--grad);}
+@media (max-width:860px){#float-dl{display:inline-flex;}}
+
+/* ===== 顶部导航（sticky） ===== */
+header{position:sticky;top:0;z-index:50;background:rgba(250,247,241,.86);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line);}
+.nav{display:flex;align-items:center;gap:14px;height:60px;}
+.nav .brand{display:flex;align-items:center;gap:10px;font-weight:900;font-size:17px;letter-spacing:.04em;}
+.nav .brand img{width:30px;height:30px;border-radius:8px;}
+.nav .links{display:flex;gap:26px;margin-left:auto;font-size:14px;color:var(--ink-2);}
+.nav .links a{position:relative;padding:4px 0;}
+.nav .links a:hover{color:var(--ink);}
+.nav .links a::after{content:"";position:absolute;left:0;bottom:0;width:0;height:1px;background:var(--grad);transition:width .25s;}
+.nav .links a:hover::after{width:100%;}
+.nav .gh{margin-left:8px;font-size:13px;border:1px solid var(--ink);padding:5px 14px;border-radius:999px;transition:.2s;}
+.nav .gh:hover{background:var(--ink);color:var(--paper);}
+
+/* ===== Hero ===== */
+.hero{position:relative;padding:72px 0 64px;}
+.hero .wrap{display:grid;grid-template-columns:1.25fr .75fr;gap:48px;align-items:center;}
+.kicker{display:inline-flex;align-items:center;gap:10px;font-size:13px;letter-spacing:.35em;color:var(--ink-3);margin-bottom:22px;}
+.kicker::before{content:"";width:34px;height:1px;background:var(--grad);}
+h1{font-size:clamp(34px,5.2vw,58px);font-weight:900;line-height:1.28;letter-spacing:.02em;}
+h1 .grad{background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent;}
+.hero p.sub{margin-top:20px;font-size:16px;color:var(--ink-2);max-width:34em;}
+.cta-row{display:flex;flex-wrap:wrap;gap:14px;margin-top:34px;align-items:center;}
+.btn{display:inline-flex;align-items:center;gap:9px;padding:13px 26px;border-radius:999px;font-size:15px;font-weight:700;letter-spacing:.05em;transition:transform .18s,box-shadow .18s;}
+.btn:active{transform:scale(.97);}
+.btn-primary{background:var(--ink);color:var(--paper);box-shadow:0 10px 26px -12px rgba(28,26,23,.55);}
+.btn-primary:hover{transform:translateY(-2px);box-shadow:0 16px 32px -12px rgba(28,26,23,.5);}
+.btn-primary .dot{width:8px;height:8px;border-radius:50%;background:var(--grad);}
+.btn-ghost{border:1px solid var(--line);color:var(--ink-2);background:rgba(255,255,255,.5);}
+.btn-ghost:hover{border-color:var(--ink-3);color:var(--ink);}
+.meta-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:26px;}
+.chip{font-size:12.5px;color:var(--ink-2);border:1px solid var(--line);background:rgba(255,255,255,.55);padding:4px 12px;border-radius:999px;letter-spacing:.05em;}
+.hero-visual{position:relative;display:flex;justify-content:center;}
+.hero-visual .halo{position:absolute;inset:-12% -18%;background:radial-gradient(closest-side,rgba(194,73,127,.14),rgba(47,127,224,.10) 55%,transparent 75%);filter:blur(6px);}
+.hero-visual img{position:relative;width:min(260px,60vw);border-radius:24%;box-shadow:0 30px 60px -24px rgba(109,79,209,.35),0 8px 22px -10px rgba(28,26,23,.18);}
+.vertical-note{position:absolute;right:-6px;top:50%;transform:translateY(-50%);writing-mode:vertical-rl;font-size:13px;letter-spacing:.5em;color:var(--ink-3);}
+.wave{display:block;width:100%;height:44px;margin-top:8px;}
+
+/* ===== 章节通用 ===== */
+section{padding:64px 0;}
+.sec-head{display:flex;align-items:baseline;gap:16px;margin-bottom:36px;}
+.sec-head .no{font-size:13px;color:var(--ink-3);letter-spacing:.3em;}
+.sec-head h2{font-size:clamp(24px,3vw,32px);font-weight:900;letter-spacing:.04em;}
+.sec-head .rule{flex:1;height:1px;background:var(--line);}
+
+/* ===== 功能 ===== */
+.features{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;}
+.feature{background:rgba(255,255,255,.62);border:1px solid var(--line);border-radius:16px;padding:26px 24px;transition:transform .2s,box-shadow .2s;}
+.feature:hover{transform:translateY(-3px);box-shadow:0 18px 34px -22px rgba(28,26,23,.28);}
+.feature .glyph{font-size:22px;width:44px;height:44px;border-radius:12px;display:flex;align-items:center;justify-content:center;background:var(--paper-2);margin-bottom:16px;}
+.feature h3{font-size:17px;font-weight:700;margin-bottom:8px;letter-spacing:.03em;}
+.feature p{font-size:13.5px;color:var(--ink-2);}
+
+/* ===== 模型表 ===== */
+.models-card{background:rgba(255,255,255,.62);border:1px solid var(--line);border-radius:16px;overflow:hidden;}
+table{width:100%;border-collapse:collapse;font-size:14px;}
+thead th{font-size:12.5px;letter-spacing:.18em;color:var(--ink-3);font-weight:600;text-align:left;padding:16px 20px;border-bottom:1px solid var(--line);background:var(--paper-2);}
+tbody td{padding:16px 20px;border-bottom:1px solid var(--line);vertical-align:top;}
+tbody tr:last-child td{border-bottom:none;}
+tbody .mname{font-weight:700;}
+tbody .tag{display:inline-block;font-size:11.5px;padding:2px 10px;border-radius:999px;border:1px solid var(--line);color:var(--ink-2);margin-top:6px;}
+tbody .tag.hot{border-color:rgba(240,118,43,.5);color:var(--orange);}
+.table-note{font-size:12.5px;color:var(--ink-3);margin-top:14px;}
+
+/* ===== 隐私 ===== */
+.privacy{background:var(--ink);color:#efe9dd;border-radius:20px;padding:44px 40px;position:relative;overflow:hidden;}
+.privacy::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--grad);}
+.privacy h2{font-size:clamp(22px,2.6vw,28px);font-weight:900;margin-bottom:18px;letter-spacing:.06em;}
+.privacy ul{list-style:none;display:grid;grid-template-columns:1fr 1fr;gap:12px 32px;}
+.privacy li{font-size:14.5px;color:#cfc7b8;padding-left:20px;position:relative;}
+.privacy li::before{content:"·";position:absolute;left:4px;color:#efe9dd;font-weight:900;}
+.privacy li span{color:#efe9dd;font-weight:700;}
+
+/* ===== 下载 ===== */
+.download-panel{background:rgba(255,255,255,.7);border:1px solid var(--line);border-radius:20px;padding:40px;display:grid;grid-template-columns:1.1fr .9fr;gap:40px;}
+.dl-left h3{font-size:22px;font-weight:900;margin-bottom:6px;}
+.dl-left .ver{font-size:13px;color:var(--ink-3);margin-bottom:24px;letter-spacing:.08em;}
+.dl-buttons{display:flex;flex-direction:column;gap:12px;}
+.dl-btn{display:flex;align-items:center;justify-content:space-between;gap:12px;border-radius:14px;padding:15px 20px;font-size:15px;font-weight:700;transition:transform .18s,box-shadow .18s;}
+.dl-btn small{display:block;font-size:11.5px;font-weight:400;opacity:.75;letter-spacing:.04em;}
+.dl-btn:hover{transform:translateY(-2px);}
+.dl-primary{background:var(--grad);color:#fff;box-shadow:0 14px 30px -14px rgba(109,79,209,.55);}
+.dl-secondary{border:1px solid var(--line);background:var(--paper);color:var(--ink);}
+.dl-secondary:hover{border-color:var(--ink-3);}
+.dl-arrow{font-size:18px;}
+.dl-right ol{list-style:none;counter-reset:step;display:flex;flex-direction:column;gap:14px;}
+.dl-right li{counter-increment:step;display:flex;gap:14px;font-size:14px;color:var(--ink-2);}
+.dl-right li::before{content:counter(step,cjk-ideographic);flex:none;width:30px;height:30px;border-radius:50%;border:1px solid var(--ink);color:var(--ink);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;}
+.dl-right li span{color:var(--ink);font-weight:700;}
+.dl-tip{margin-top:20px;font-size:12.5px;color:var(--ink-3);border-top:1px dashed var(--line);padding-top:14px;}
+
+/* ===== 页脚 ===== */
+footer{border-top:1px solid var(--line);padding:36px 0 48px;margin-top:24px;}
+.foot{display:flex;flex-wrap:wrap;gap:18px;align-items:center;justify-content:space-between;font-size:13px;color:var(--ink-3);}
+.foot .fl{display:flex;gap:20px;flex-wrap:wrap;}
+.foot a:hover{color:var(--ink);}
+
+/* ===== 入场动画 ===== */
+.reveal{opacity:0;transform:translateY(22px);transition:opacity .7s ease,transform .7s ease;}
+.reveal.in{opacity:1;transform:none;}
+
+/* ===== 竖屏（手机） ===== */
+@media (max-width:860px){
+  .nav .links{display:none;}
+  .hero{padding:48px 0 40px;}
+  .hero .wrap{grid-template-columns:1fr;gap:36px;}
+  .hero-visual{order:-1;}
+  .hero-visual img{width:min(180px,46vw);}
+  .vertical-note{display:none;}
+  .features{grid-template-columns:1fr 1fr;}
+  .privacy ul{grid-template-columns:1fr;}
+  .download-panel{grid-template-columns:1fr;padding:28px 22px;}
+  section{padding:44px 0;}
+  .models-card{overflow-x:auto;}
+  table{min-width:560px;}
+}
+@media (max-width:520px){
+  .features{grid-template-columns:1fr;}
+  .cta-row .btn{width:100%;justify-content:center;}
+  .privacy{padding:30px 24px;}
+}
+/* ===== 横屏（手机横持 / 矮窗口） ===== */
+@media (orientation:landscape) and (max-height:520px){
+  .hero{padding:28px 0;}
+  .hero .wrap{grid-template-columns:1.3fr .7fr;gap:28px;}
+  .hero-visual{order:0;}
+  .hero-visual img{width:min(150px,26vh);}
+  h1{font-size:clamp(24px,4.6vh,34px);}
+  .hero p.sub{font-size:13.5px;margin-top:12px;}
+  .cta-row{margin-top:18px;}
+  .meta-chips{margin-top:14px;}
+  section{padding:32px 0;}
+  .nav{height:48px;}
+}
+@media (prefers-reduced-motion:reduce){
+  .reveal{opacity:1;transform:none;transition:none;}
+  html{scroll-behavior:auto;}
+}
+</style>
+</head>
+<body>
+<div id="progress"></div>
+<a id="float-dl" href="https://gh-proxy.org/https://github.com/Daijincy/DaijinVoiceExtraction/releases/download/v0.7.3/DaijinVoice-0.7.3.apk"><span class="dot"></span><span>下载 APK</span></a>
+
+<!-- ===== 导航 ===== -->
+<header>
+  <div class="wrap nav">
+    <a class="brand" href="#top"><img src="logo.png" alt="Daijin 人声分离 logo"><span>Daijin 人声分离</span></a>
+    <nav class="links">
+      <a href="#features"><span>功能</span></a>
+      <a href="#models"><span>模型</span></a>
+      <a href="#privacy"><span>隐私</span></a>
+      <a href="#download"><span>下载</span></a>
+    </nav>
+    <a class="gh" href="https://github.com/Daijincy/DaijinVoiceExtraction" target="_blank" rel="noopener"><span>GitHub ↗</span></a>
+  </div>
+</header>
+
+<!-- ===== Hero ===== -->
+<div id="top"></div>
+<section class="hero">
+  <div class="wrap">
+    <div class="hero-text">
+      <div class="kicker"><span>本地 · 离线 · 零上传</span></div>
+      <h1><span>人声与伴奏，</span><br><span class="grad">一次分开。</span></h1>
+      <p class="sub"><span>导入一首歌或一段视频，神经网络在你的手机里完成分离——人声、伴奏各自成轨，试听后导出 WAV。音频永不离开设备，断网也能用。</span></p>
+      <div class="cta-row">
+        <a class="btn btn-primary" id="hero-dl" href="https://gh-proxy.org/https://github.com/Daijincy/DaijinVoiceExtraction/releases/download/v0.7.3/DaijinVoice-0.7.3.apk"><span class="dot"></span><span>加速下载 APK</span></a>
+        <a class="btn btn-ghost" href="https://github.com/Daijincy/DaijinVoiceExtraction/releases/latest" target="_blank" rel="noopener"><span>源站 Release ↗</span></a>
+      </div>
+      <div class="meta-chips">
+        <span class="chip"><span>Android 8.0+</span></span>
+        <span class="chip"><span id="ver-chip">v0.7.3</span></span>
+        <span class="chip"><span>模型 64 MB 起</span></span>
+        <span class="chip"><span>AGPL-3.0 开源</span></span>
+        <span class="chip"><span>简中 / 繁中 / 日 / 英</span></span>
+      </div>
+    </div>
+    <div class="hero-visual">
+      <div class="halo"></div>
+      <img src="logo.png" alt="Daijin 人声分离 应用图标">
+      <div class="vertical-note"><span>声离而不散 · 音留于掌中</span></div>
+    </div>
+  </div>
+  <div class="wrap">
+    <svg class="wave" viewBox="0 0 1120 44" preserveAspectRatio="none" aria-hidden="true">
+      <defs><linearGradient id="wg" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stop-color="#f0762b"/><stop offset=".38" stop-color="#c2497f"/><stop offset=".68" stop-color="#6d4fd1"/><stop offset="1" stop-color="#2f7fe0"/>
+      </linearGradient></defs>
+      <path d="M0 22 Q 40 22 60 22 T 120 22 Q 140 4 160 22 T 220 22 Q 240 38 260 22 T 320 22 Q 345 -6 370 22 T 440 22 Q 465 44 490 22 T 560 22 Q 585 2 610 22 T 680 22 Q 705 40 730 22 T 800 22 Q 825 8 850 22 T 920 22 Q 945 34 970 22 T 1040 22 L 1120 22" fill="none" stroke="url(#wg)" stroke-width="1.6" opacity=".8"/>
+    </svg>
+  </div>
+</section>
+
+<!-- ===== 功能 ===== -->
+<section id="features">
+  <div class="wrap">
+    <div class="sec-head reveal"><span class="no">壹</span><h2><span>功能</span></h2><div class="rule"></div></div>
+    <div class="features">
+      <div class="feature reveal"><div class="glyph"><span>🎙</span></div><h3><span>本地推理，零上传</span></h3><p><span>解码、重采样、STFT、神经网络推理、导出全部在手机内完成。断网也能分离，联网只用于下载模型。</span></p></div>
+      <div class="feature reveal"><div class="glyph"><span>🎼</span></div><h3><span>三种模型，按需选择</span></h3><p><span>64 MB 轻量主力 UVR-MDX-NET；波形域高质量 BS-RoFormer；htdemucs 四轨拆分，做混音素材利器。</span></p></div>
+      <div class="feature reveal"><div class="glyph"><span>🎬</span></div><h3><span>音频视频都能来</span></h3><p><span>MP3 / FLAC / M4A / WAV 直接导入；MP4 / MKV / MOV 自动抽取音轨，一段视频也能扒出伴奏。</span></p></div>
+      <div class="feature reveal"><div class="glyph"><span>📦</span></div><h3><span>模型库管理</span></h3><p><span>一键下载，多镜像源自动切换，SHA-256 完整性校验；支持本地导入权重与单模型真实检验。</span></p></div>
+      <div class="feature reveal"><div class="glyph"><span>🧠</span></div><h3><span>低内存管线</span></h3><p><span>逐块局部 STFT + 磁盘 mmap 累加，峰值内存与歌曲长度解耦，长音频不炸堆，任务随时可取消。</span></p></div>
+      <div class="feature reveal"><div class="glyph"><span>🧊</span></div><h3><span>原版级界面</span></h3><p><span>界面壳移植自 NexioSchedule：HyperOS 风格引导、SKSL 折射液态玻璃底栏、深浅色与平板自适应。</span></p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== 模型 ===== -->
+<section id="models">
+  <div class="wrap">
+    <div class="sec-head reveal"><span class="no">贰</span><h2><span>内置模型</span></h2><div class="rule"></div></div>
+    <div class="models-card reveal">
+      <table>
+        <thead><tr><th><span>模型</span></th><th><span>分轨</span></th><th><span>权重</span></th><th><span>峰值内存*</span></th><th><span>RTF*</span></th></tr></thead>
+        <tbody>
+          <tr>
+            <td><span class="mname">UVR-MDX-NET Inst HQ 3</span><br><span class="tag hot">推荐主力</span></td>
+            <td><span>人声 / 伴奏</span></td><td><span>64 MB</span></td><td><span>≈500 MB</span></td><td><span>0.7 ~ 1.5</span></td>
+          </tr>
+          <tr>
+            <td><span class="mname">Mini-BS-RoFormer 4s</span><br><span class="tag">高质量</span></td>
+            <td><span>人声 / 伴奏</span></td><td><span>647 MB</span></td><td><span>≈700 MB</span></td><td><span>2 ~ 4</span></td>
+          </tr>
+          <tr>
+            <td><span class="mname">htdemucs 6s</span><br><span class="tag">多轨</span></td>
+            <td><span>人声 / 鼓 / 贝斯 / 其他</span></td><td><span>246 MB</span></td><td><span>≈1.2 GB</span></td><td><span>2.5 ~ 5</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="table-note reveal"><span>* 中端设备估算值，以真机实测为准。RTF = 处理时长 ÷ 音频时长。权重镜像与 SHA-256 见仓库 models-v1 发布。</span></p>
+  </div>
+</section>
+
+<!-- ===== 隐私 ===== -->
+<section id="privacy">
+  <div class="wrap">
+    <div class="privacy reveal">
+      <h2><span>隐私承诺</span></h2>
+      <ul>
+        <li><span>不收集任何个人信息</span>——无账号、无统计、无广告 SDK。</li>
+        <li><span>音频与分离结果永不离开设备</span>，全程本机计算。</li>
+        <li><span>唯一网络行为</span>：从 GitHub 或其镜像下载模型权重。</li>
+        <li><span>完整条款</span>见 App 内《Daijin 人声分离隐私政策》。</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ===== 下载 ===== -->
+<section id="download">
+  <div class="wrap">
+    <div class="sec-head reveal"><span class="no">叁</span><h2><span>下载与安装</span></h2><div class="rule"></div></div>
+    <div class="download-panel reveal">
+      <div class="dl-left">
+        <h3><span>Daijin 人声分离</span></h3>
+        <div class="ver"><span id="ver-line">v0.7.3 · Android 8.0+ · arm64 / armeabi · 约 61 MB</span></div>
+        <div class="dl-buttons">
+          <a class="dl-btn dl-primary" id="dl-proxy" href="https://gh-proxy.org/https://github.com/Daijincy/DaijinVoiceExtraction/releases/download/v0.7.3/DaijinVoice-0.7.3.apk">
+            <span><span>加速下载（gh-proxy 镜像）</span><small><span>国内网络推荐 · 直连镜像节点</span></small></span><span class="dl-arrow">↓</span>
+          </a>
+          <a class="dl-btn dl-secondary" id="dl-proxy2" href="https://ghproxy.net/https://github.com/Daijincy/DaijinVoiceExtraction/releases/download/v0.7.3/DaijinVoice-0.7.3.apk">
+            <span><span>备用加速（ghproxy.net）</span><small><span>上一节点失效时使用</span></small></span><span class="dl-arrow">↓</span>
+          </a>
+          <a class="dl-btn dl-secondary" id="dl-origin" href="https://github.com/Daijincy/DaijinVoiceExtraction/releases/download/v0.7.3/DaijinVoice-0.7.3.apk" target="_blank" rel="noopener">
+            <span><span>源站下载（GitHub）</span><small><span>原始 Release 资产 · 海外网络更快</span></small></span><span class="dl-arrow">↗</span>
+          </a>
+        </div>
+        <p class="dl-tip"><span>debug 签名包：覆盖安装遇签名冲突时，请先卸载旧版再装。历史版本与更新说明见 <a href="https://github.com/Daijincy/DaijinVoiceExtraction/releases" target="_blank" rel="noopener" style="text-decoration:underline;">Releases ↗</a>。</span></p>
+      </div>
+      <div class="dl-right">
+        <ol>
+          <li><span><span>安装 APK</span>——允许「安装未知应用」，装好后打开。</span></li>
+          <li><span><span>完成引导</span>——选语言、读隐私协议、做基础设置。</span></li>
+          <li><span><span>下载模型</span>——进「模型库」，推荐先下 64 MB 的 UVR-MDX-NET。</span></li>
+          <li><span><span>开始分离</span>——「分离」页导入音频 → 选模型与片段 → 试听 / 导出 WAV。</span></li>
+        </ol>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== 页脚 ===== -->
+<footer>
+  <div class="wrap foot">
+    <span><span>© 2026 Daijincy（黛槿）· AGPL-3.0 · 界面壳移植自 NexioSchedule（HaoZai000）</span></span>
+    <div class="fl">
+      <a href="https://github.com/Daijincy/DaijinVoiceExtraction" target="_blank" rel="noopener"><span>源码仓库</span></a>
+      <a href="https://github.com/Daijincy/DaijinVoiceExtraction/releases/tag/models-v1" target="_blank" rel="noopener"><span>模型权重</span></a>
+      <a href="https://github.com/Daijincy/DaijinVoiceExtraction/blob/main/NOTICE" target="_blank" rel="noopener"><span>许可声明</span></a>
+      <a href="https://github.com/Daijincy/DaijinVoiceExtraction/issues" target="_blank" rel="noopener"><span>问题反馈</span></a>
+    </div>
+  </div>
+</footer>
+
+<script>
+/* ===== 入场动画 ===== */
+(function(){
+  var io=new IntersectionObserver(function(es){
+    es.forEach(function(e){ if(e.isIntersecting){ e.target.classList.add('in'); io.unobserve(e.target);} });
+  },{threshold:.12});
+  document.querySelectorAll('.reveal').forEach(function(el){io.observe(el);});
+})();
+
+/* ===== 滚动进度 + 移动端悬浮下载 ===== */
+(function(){
+  var bar=document.getElementById('progress'),fl=document.getElementById('float-dl');
+  function onScroll(){
+    var h=document.documentElement,max=h.scrollHeight-h.clientHeight;
+    if(bar) bar.style.width=(max>0?(h.scrollTop/max*100):0)+'%';
+    if(fl) fl.classList.toggle('show',h.scrollTop>window.innerHeight*0.9);
+  }
+  window.addEventListener('scroll',onScroll,{passive:true}); onScroll();
+})();
+
+/* ===== 自动跟随最新 Release（失败则保持 v0.7.3 硬编码兜底） ===== */
+(function(){
+  var FALLBACK={tag:'v0.7.3',asset:'DaijinVoice-0.7.3.apk'};
+  function apply(tag,asset,size){
+    var url='https://github.com/Daijincy/DaijinVoiceExtraction/releases/download/'+tag+'/'+asset;
+    var set=function(id,href){var el=document.getElementById(id); if(el) el.href=href;};
+    set('hero-dl','https://gh-proxy.org/'+url);
+    set('float-dl','https://gh-proxy.org/'+url);
+    set('dl-proxy','https://gh-proxy.org/'+url);
+    set('dl-proxy2','https://ghproxy.net/'+url);
+    set('dl-origin',url);
+    var chip=document.getElementById('ver-chip'); if(chip) chip.textContent=tag;
+    var line=document.getElementById('ver-line');
+    if(line){
+      var mb=size?(' · 约 '+(size/1048576).toFixed(0)+' MB'):' · 约 61 MB';
+      line.textContent=tag+' · Android 8.0+ · arm64 / armeabi'+mb;
+    }
+  }
+  apply(FALLBACK.tag,FALLBACK.asset,0);
+  try{
+    fetch('https://api.github.com/repos/Daijincy/DaijinVoiceExtraction/releases/latest',{headers:{'Accept':'application/vnd.github+json'}})
+      .then(function(r){return r.ok?r.json():null;})
+      .then(function(d){
+        if(!d||!d.tag_name) return;
+        var a=(d.assets||[]).filter(function(x){return /\.apk$/i.test(x.name);})[0];
+        if(a) apply(d.tag_name,a.name,a.size);
+      }).catch(function(){});
+  }catch(e){}
+})();
+</script>
+</body>
+</html>
