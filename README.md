@@ -2,7 +2,7 @@
 
 本地离线的安卓人声分离工具。不上传音频，模型在本机推理；面向中端安卓设备做了内存与速度取舍，平板限宽自适应。
 
-> 状态：**v0.6.0 — 闪退彻底修复 + 真玻璃液态底栏 + 五步 OOBE + 历史留存 + 视频导入与片段框选**。
+> 状态：**v0.7.0 — 以 NexioSchedule 源码为壳（AGPL-3.0）：原版 OOBE / 液态玻璃 / 主题控件 1:1，后端为本地人声分离**。
 > 权重镜像在 [Releases/models-v1](https://github.com/Daijincy/DaijinVoiceExtraction/releases/tag/models-v1)，App 内下载优先 GH proxy、失效自动切直连，模型页可单独检验每个模型。
 
 ## 内置模型

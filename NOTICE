@@ -1,0 +1,21 @@
+DaijinVoiceExtraction
+Copyright (C) 2026 Daijincy (黛槿)
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+── 第三方来源 ────────────────────────────────────────────────
+本应用的界面壳子（OOBE 引导、液态玻璃底栏、主题与控件体系）移植自
+NexioSchedule (https://github.com/HaoZai000/NexioSchedule)，
+作者 HaoZai000，许可 AGPL-3.0。依 AGPL-3.0 要求，本仓库整体以
+AGPL-3.0 发布并保留出处声明；移植部分见 androidApp / core / ui-shared
+模块中 com.haooz.chedule 包下的源码（内容已按人声分离场景修改）。
+
+依赖库：SoftGlass / NexioUI (HaoZai000, AGPL-3.0)、miuix-blur
+(top.yukonga.miuix.kmp, Apache-2.0)、ONNX Runtime (MIT)、
+AndroidX / Compose (Apache-2.0)。
+
+模型权重：UVR-MDX-NET / Demucs / BS-RoFormer 社区公开权重，
+各自许可见 Releases/models-v1 说明；权重仅本地推理，不上传。
