@@ -36,10 +36,10 @@ object OnboardingStr {
     val locationTitle = L("位置服务", "Location services", "位置服務", "位置服務", "位置情報サービス")
     // 写清用途：只说「提供基于位置的服务」用户不知道要拿定位干什么；第二行告诉用户怎么继续
     val locationDesc = L(
-        "位置信息，仅用于在今日页与课程表页显示当前城市的天气和天气预警。\n点击继续以授予权限",
-        "Location is used only to show the weather and weather alerts for your city on the Today page and the timetable top bar.\nTap Continue to grant permission",
-        "位置資訊，僅用於在今日頁與課程表頁顯示目前城市的天氣和天氣警報。\n點擊繼續以授予權限",
-        "位置資訊，僅用於在今日頁與課程表頁顯示目前城市的天氣和天氣警告。\n點擊繼續以授予權限",
+        "位置信息，仅用于在首页显示当前城市的天气与预警。\n点击继续以授予权限",
+        "Location is used only to show the weather and weather alerts for your city on the home screen.\nTap Continue to grant permission",
+        "位置資訊，僅用於在首頁顯示目前城市的天氣和天氣警報。\n點擊繼續以授予權限",
+        "位置資訊，僅用於在首頁顯示目前城市的天氣和天氣警告。\n點擊繼續以授予權限",
         "位置情報は、今日ページと時間割ページに現在の都市の天気と気象警報を表示するためだけに使用します。\n続行をタップして権限を許可してください",
     )
 
