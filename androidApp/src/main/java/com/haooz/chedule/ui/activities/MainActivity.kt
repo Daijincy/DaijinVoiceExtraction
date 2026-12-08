@@ -2,6 +2,7 @@ package com.haooz.chedule.ui.activities
 
 import android.app.ActivityManager
 import android.content.Context
+import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -14,6 +15,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -28,7 +31,7 @@ import com.haooz.nexioui.motion.OOBE_HOME_FADE_MILLIS
 import com.haooz.nexioui.motion.OobeHomeSpringEasing
 import com.haooz.nexioui.motion.OobeSinOutEasing
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withFrameNanos
+import androidx.compose.runtime.withFrameNanos
 
 /**
  * 单宿主 Activity：首启走原版 OOBE（欢迎/语言 → 协议 → 基础设置 → 完成），
@@ -49,6 +52,14 @@ class MainActivity : ComponentActivity() {
                 appTask?.setExcludeFromRecents(hidden)
             }
         }
+    }
+
+    var isInFreeformWindow by mutableStateOf(false)
+        private set
+
+    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: Configuration) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        isInFreeformWindow = isInMultiWindowMode
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
