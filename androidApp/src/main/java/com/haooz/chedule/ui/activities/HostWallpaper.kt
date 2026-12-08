@@ -93,3 +93,4 @@ internal fun decodeWallpaperSampled(
         runCatching { cacheFile.delete() }
     }
     return null
+}
