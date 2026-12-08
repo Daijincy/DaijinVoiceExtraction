@@ -534,7 +534,7 @@ fun HyperOSActivationScreen(
                 OobeAppLogo(size = if (screenW.value / density.density >= 600f) 168.dp else 128.dp)
                 Spacer(Modifier.height(20.dp))
                 Text(
-                    text = "Daijin 人声分离",
+                    text = com.haooz.chedule.i18n.OnboardingStr.finishTitle(),
                     fontSize = 22.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF1B1B1F),
