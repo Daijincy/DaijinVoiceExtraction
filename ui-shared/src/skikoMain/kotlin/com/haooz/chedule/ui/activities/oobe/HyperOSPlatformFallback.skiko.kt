@@ -12,7 +12,8 @@ internal actual fun HyperOSWelcomeBackdrop(
     state: HyperOSBackdropState,
     modifier: Modifier,
     active: Boolean,
-) = HyperOSWelcomeBackdropSkia(state, modifier, active)
+    showWordmark: Boolean,
+) = HyperOSWelcomeBackdropSkia(state, modifier, active, showWordmark)
 
 @Composable
 internal actual fun HyperOSPlatformGlassButton(

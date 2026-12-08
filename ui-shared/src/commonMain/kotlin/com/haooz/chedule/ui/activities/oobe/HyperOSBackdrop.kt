@@ -48,6 +48,7 @@ internal expect fun HyperOSWelcomeBackdrop(
     state: HyperOSBackdropState,
     modifier: Modifier,
     active: Boolean = true,
+    showWordmark: Boolean = false,
 )
 
 /**

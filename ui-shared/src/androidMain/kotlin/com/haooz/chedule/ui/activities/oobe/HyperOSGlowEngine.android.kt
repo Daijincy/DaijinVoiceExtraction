@@ -49,10 +49,11 @@ internal actual fun HyperOSWelcomeBackdrop(
     state: HyperOSBackdropState,
     modifier: Modifier,
     active: Boolean,
+    showWordmark: Boolean,
 ) {
     // MeshSpecification / Mesh 是 API 34 才有的类；低版本构造引擎会直接 NoClassDefFoundError。
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-        HyperOSWelcomeBackdropSkia(state, modifier, active)
+        HyperOSWelcomeBackdropSkia(state, modifier, active, showWordmark)
         return
     }
     // Android 走 ROM 原版管线：IntelliLight → Mesh（顶点 shader）→ 0.3x 离屏 →
