@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AudioFile
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material3.Icon
@@ -62,7 +62,7 @@ fun HomeScreen(
         contentPadding = PaddingValues(bottom = 24.dp),
     ) {
         item {
-            LargeTitle("人声分离", "本地离线 · 三模型引擎 · 全程不上传")
+            LargeTitle("分离", "本地离线 · 三模型 · 音频视频都能来")
         }
 
         item {
@@ -87,20 +87,20 @@ fun HomeScreen(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        Icons.Outlined.AudioFile,
+                        Icons.Outlined.Add,
                         contentDescription = null,
                         tint = Color.White,
                         modifier = Modifier.size(34.dp),
                     )
                     Column(Modifier.padding(start = 16.dp)) {
                         Text(
-                            "选择音频开始分离",
+                            "导入音频或视频",
                             fontSize = 18.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = Color.White,
                         )
                         Text(
-                            "支持 MP3 / FLAC / M4A / WAV",
+                            "MP3 FLAC M4A WAV · MP4 MKV MOV，视频自动取音轨",
                             style = MaterialTheme.typography.bodyMedium,
                             color = Color.White.copy(alpha = 0.85f),
                         )
@@ -125,13 +125,13 @@ fun HomeScreen(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                         )
                         Text(
-                            "还没有分离任务",
+                            "还没有分离记录",
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 12.dp),
                         )
                         Text(
-                            "选择一首歌，提取干净人声或伴奏",
+                            "导入一段音频或视频，人声与伴奏一次分开",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                             modifier = Modifier.padding(top = 4.dp),

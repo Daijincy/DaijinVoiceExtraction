@@ -3,6 +3,7 @@ package com.daijin.voiceext.data
 import android.content.Context
 import android.net.Uri
 import com.daijin.voiceext.core.model.CatalogModels
+import com.daijin.voiceext.core.model.probeOnnxFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -97,21 +98,7 @@ class ModelStore(private val context: Context) {
      * 返回 null 表示通过，否则返回可展示的失败原因。
      * ONNX 首字段固定是 ir_version（field 1，varint），故首字节必须是 0x08。
      */
-    fun probeOnnx(f: File): String? {
-        if (!f.exists()) return "文件不存在"
-        if (f.length() < 1_000_000L) return "只有 ${f.length() / 1024} KB，明显不完整"
-        val head = ByteArray(256)
-        val n = runCatching { f.inputStream().use { it.read(head) } }.getOrElse { return "无法读取文件" }
-        if (n < 16) return "无法读取文件头"
-        val text = String(head, 0, n, Charsets.ISO_8859_1).trim().lowercase()
-        if (text.startsWith("<") || text.contains("<!doctype") || text.contains("<html")) {
-            return "内容是网页（代理返回了 HTML 错误页），不是模型"
-        }
-        if (head[0] != 0x08.toByte()) {
-            return "不是 ONNX 格式（文件头 0x%02X）".format(head[0].toInt() and 0xFF)
-        }
-        return null
-    }
+    fun probeOnnx(f: File): String? = probeOnnxFile(f)
 
     private fun sha256Of(f: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
