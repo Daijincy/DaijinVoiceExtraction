@@ -176,9 +176,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _uiState.update { it.copy(currentJobId = id) }
     }
 
-    fun confirmJob() {
+    fun confirmJob(trimStartSec: Float = 0f, trimEndSec: Float = 0f) {
         val state = _uiState.value
-        val audio = state.pendingAudio ?: return
+        val audio = state.pendingAudio?.copy(
+            trimStartSec = trimStartSec.coerceAtLeast(0f),
+            trimEndSec = trimEndSec,
+        ) ?: return
         val model = CatalogModels.byId(state.selectedModelId) ?: return
         if (!modelStore.isReady(model.id)) {
             notify("模型未就绪，请先在模型库下载或导入")

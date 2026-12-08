@@ -242,7 +242,7 @@ fun MainShell(viewModel: MainViewModel = viewModel()) {
             modelStates = modelStates,
             onSelectModel = viewModel::selectModel,
             onDismiss = viewModel::pickAudioDismissed,
-            onConfirm = viewModel::confirmJob,
+            onConfirm = { start, end -> viewModel.confirmJob(start, end) },
         )
     }
 }

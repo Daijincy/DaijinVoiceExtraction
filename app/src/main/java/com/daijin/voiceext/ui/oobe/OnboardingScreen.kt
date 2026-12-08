@@ -1,7 +1,24 @@
 package com.daijin.voiceext.ui.oobe
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,252 +32,488 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.GraphicEq
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.RocketLaunch
-import androidx.compose.material.icons.outlined.Storage
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.outlined.ArrowForward
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.daijin.voiceext.core.model.CatalogModels
-import com.daijin.voiceext.data.ModelStore
+import com.daijin.voiceext.R
 import com.daijin.voiceext.ui.MainViewModel
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 
 /**
- * 首次启动引导（对标参考 OnboardingFlow）：
- * 欢迎 → 离线隐私 → 模型准备（内联下载）→ 完成。
+ * OOBE：欢迎（logo 动画）→ 语言 → 协议 → 基础设置 → 完成。
+ * 时序对齐参考应用：logo 0.848→1 + 透明度 0→1 + 模糊 24dp→0 + 自下 30dp 上浮，
+ * 光晕慢呼吸，按钮滞后 260ms 落下。
  */
+private val OobeEase = CubicBezierEasing(0.16f, 0f, 0f, 1f)
+
+private enum class Step { Welcome, Language, Privacy, Basics, Done }
+
 @Composable
 fun OnboardingScreen(viewModel: MainViewModel) {
-    val pagerState = rememberPagerState(pageCount = { 4 })
-    val scope = rememberCoroutineScope()
-    val modelStates by viewModel.modelStates.collectAsStateWithLifecycle()
-    val hq3 = CatalogModels.byId("mdx_inst_hq3")!!
-    val hq3State = modelStates[hq3.id] ?: ModelStore.State()
+    var step by remember { mutableIntStateOf(0) }
+    var languageZh by remember { mutableStateOf(true) }
+    var privacyAgreed by remember { mutableStateOf(false) }
+    var autoVerify by remember { mutableStateOf(true) }
+    var glassOn by remember { mutableStateOf(true) }
 
-    Column(
+    Box(
         Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
-            .navigationBarsPadding(),
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFFEAF2FF), Color(0xFFF7FAFF), Color(0xFFEFF4FB)),
+                ),
+            ),
     ) {
-        HorizontalPager(
-            state = pagerState,
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
+        OobeGlow()
+
+        AnimatedContent(
+            targetState = Step.entries[step.coerceIn(0, Step.entries.lastIndex)],
+            transitionSpec = {
+                (slideInHorizontally(tween(340, easing = OobeEase)) { it / 6 } + fadeIn(tween(300)))
+                    .togetherWith(
+                        slideOutHorizontally(tween(300, easing = OobeEase)) { -it / 8 } + fadeOut(tween(200)),
+                    )
+            },
+            label = "oobe",
+            modifier = Modifier.fillMaxSize(),
         ) { page ->
             when (page) {
-                0 -> OobePage(
-                    icon = Icons.Outlined.GraphicEq,
-                    title = "DaijinVoiceExtraction",
-                    body = "把歌声拆开，留在本机。\n人声 · 伴奏 · 鼓 · 贝斯，一首歌拆成干净分轨。",
+                Step.Welcome -> WelcomePage(onNext = { step = 1 })
+                Step.Language -> LanguagePage(zh = languageZh, onPick = { languageZh = it }, onNext = { step = 2 })
+                Step.Privacy -> PrivacyPage(agreed = privacyAgreed, onToggle = { privacyAgreed = it }, onNext = { step = 3 })
+                Step.Basics -> BasicsPage(
+                    autoVerify = autoVerify,
+                    glassOn = glassOn,
+                    onAutoVerify = { autoVerify = it },
+                    onGlass = { glassOn = it },
+                    onNext = { step = 4 },
                 )
-                1 -> OobePage(
-                    icon = Icons.Outlined.Lock,
-                    title = "全程离线",
-                    body = "音频不上传、不联网推理。\n模型下载到本机后，飞行模式也能分离。",
-                )
-                2 -> Column(
-                    Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 28.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    OobeIcon(Icons.Outlined.Storage)
-                    Text(
-                        text = "准备第一个模型",
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.padding(top = 24.dp),
-                    )
-                    Text(
-                        text = "推荐先下载 MDX Inst HQ 3（64MB），\n中低配设备的主力档。其余模型稍后可在模型库获取。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(top = 10.dp),
-                    )
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(top = 24.dp)
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(MaterialTheme.colorScheme.surface)
-                            .padding(18.dp),
-                    ) {
-                        Column(Modifier.fillMaxWidth()) {
-                            Text(
-                                text = hq3.displayName,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Spacer(Modifier.height(10.dp))
-                            when (hq3State.status) {
-                                ModelStore.Status.READY -> Text(
-                                    text = "已就绪 · ${hq3State.sizeMb} MB",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                                ModelStore.Status.DOWNLOADING -> {
-                                    LinearProgressIndicator(
-                                        progress = { hq3State.progress },
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
-                                    Text(
-                                        text = "下载中 ${(hq3State.progress * 100).toInt()}% · ${hq3State.source}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(top = 6.dp),
-                                    )
-                                }
-                                else -> {
-                                    if (hq3State.error != null) {
-                                        Text(
-                                            text = hq3State.error,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.error,
-                                            modifier = Modifier.padding(bottom = 8.dp),
-                                        )
-                                    }
-                                    Button(onClick = { viewModel.downloadModel(hq3.id) }) {
-                                        Text("下载 · ${hq3.downloadSizeMb} MB")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                else -> OobePage(
-                    icon = Icons.Outlined.RocketLaunch,
-                    title = "准备就绪",
-                    body = "选一首歌，点「开始分离」。\n首次分离建议插电、保持应用在前台。",
-                )
+                Step.Done -> DonePage(onStart = { viewModel.finishOnboarding() })
             }
         }
 
-        // 指示点
         Row(
             Modifier
-                .fillMaxWidth()
-                .padding(vertical = 18.dp),
-            horizontalArrangement = Arrangement.Center,
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 104.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            repeat(4) { i ->
-                val active = pagerState.currentPage == i
+            Step.entries.forEachIndexed { index, _ ->
+                val active = index == step
                 Box(
                     Modifier
-                        .padding(horizontal = 4.dp)
-                        .height(7.dp)
-                        .width(if (active) 22.dp else 7.dp)
-                        .clip(CircleShape)
+                        .size(if (active) 18.dp else 6.dp, 6.dp)
+                        .clip(RoundedCornerShape(50))
                         .background(
-                            if (active) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
+                            if (active) Color(0xFF3B5BDB) else Color(0xFF3B5BDB).copy(alpha = 0.22f),
                         ),
                 )
             }
         }
+    }
+}
 
+@Composable
+private fun OobeGlow() {
+    val transition = rememberInfiniteTransition(label = "glow")
+    val breath by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(3200, easing = OobeEase), RepeatMode.Reverse),
+        label = "breath",
+    )
+    Canvas(Modifier.fillMaxSize()) {
+        val center = Offset(size.width / 2f, size.height * 0.34f)
+        val radius = size.minDimension * (0.55f + 0.05f * breath)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color(0xFF7EA6FF).copy(alpha = 0.30f + 0.10f * breath),
+                    Color(0xFFB7D2FF).copy(alpha = 0.12f),
+                    Color.Transparent,
+                ),
+                center = center,
+                radius = radius,
+            ),
+            radius = radius,
+            center = center,
+        )
+        listOf(0.30f, 0.42f).forEachIndexed { i, f ->
+            drawCircle(
+                color = Color.White.copy(alpha = (0.55f - i * 0.18f) * (0.6f + 0.4f * breath)),
+                radius = size.minDimension * f * (1f + 0.02f * breath),
+                center = center,
+                style = Stroke(width = 1.2.dp.toPx()),
+            )
+        }
+    }
+}
+
+@Composable
+private fun WelcomePage(onNext: () -> Unit) {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(60)
+        shown = true
+    }
+    val alpha by animateFloatAsState(if (shown) 1f else 0f, tween(460), label = "logoAlpha")
+    val scale by animateFloatAsState(if (shown) 1f else 0.848f, spring(0.62f, 210f, 0.72f), label = "logoScale")
+    val blurRadius by animateFloatAsState(if (shown) 0f else 24f, tween(620), label = "logoBlur")
+    val rise by animateDpAsState(if (shown) 0.dp else 30.dp, tween(680, easing = OobeEase), label = "logoRise")
+    val buttonAlpha by animateFloatAsState(if (shown) 1f else 0f, tween(520, delayMillis = 260), label = "btnAlpha")
+    val buttonRise by animateDpAsState(
+        if (shown) 0.dp else 22.dp,
+        tween(560, delayMillis = 260, easing = OobeEase),
+        label = "btnRise",
+    )
+
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.weight(1f))
+        Box(
+            Modifier
+                .graphicsLayer {
+                    this.alpha = alpha
+                    scaleX = scale
+                    scaleY = scale
+                    translationY = rise.toPx()
+                }
+                .blur(blurRadius.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(30.dp),
+                color = Color.White,
+                shadowElevation = 10.dp,
+                modifier = Modifier.size(112.dp),
+            ) {
+                Box(Modifier.padding(10.dp)) {
+                    Image(
+                        painter = painterResource(R.mipmap.ic_launcher),
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(28.dp))
+        Text(
+            text = "Daijin 人声分离",
+            fontSize = 34.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color(0xFF1D2B4F),
+            modifier = Modifier
+                .graphicsLayer {
+                    this.alpha = alpha
+                    translationY = rise.toPx()
+                }
+                .blur((blurRadius * 0.6f).dp),
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "本地离线 · 三种模型 · 人声与伴奏一次分开",
+            style = MaterialTheme.typography.bodyMedium,
+            color = Color(0xFF5A6B90),
+            modifier = Modifier.graphicsLayer { this.alpha = alpha },
+        )
+        Spacer(Modifier.weight(1.05f))
+        GlassRoundButton(
+            onClick = onNext,
+            modifier = Modifier
+                .graphicsLayer {
+                    this.alpha = buttonAlpha
+                    translationY = buttonRise.toPx()
+                }
+                .padding(bottom = 96.dp),
+        )
+    }
+}
+
+@Composable
+private fun GlassRoundButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .size(84.dp)
+            .clip(RoundedCornerShape(50))
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = 0.75f), Color.White.copy(alpha = 0.25f)),
+                ),
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            Icons.Outlined.ArrowForward,
+            contentDescription = "开始",
+            tint = Color(0xFF3C4A66),
+            modifier = Modifier.size(28.dp),
+        )
+    }
+}
+
+@Composable
+private fun LanguagePage(zh: Boolean, onPick: (Boolean) -> Unit, onNext: () -> Unit) {
+    OobeScaffold(
+        icon = { Icon(Icons.Outlined.Language, null, Modifier.size(56.dp), tint = Color(0xFF3B6DF6)) },
+        title = "设置语言",
+        subtitle = "选择你要使用的语言",
+        onNext = onNext,
+    ) {
+        OobeChoiceCard("简体中文", selected = zh) { onPick(true) }
+        Spacer(Modifier.height(10.dp))
+        OobeChoiceCard("English", selected = !zh) { onPick(false) }
+    }
+}
+
+@Composable
+private fun PrivacyPage(agreed: Boolean, onToggle: (Boolean) -> Unit, onNext: () -> Unit) {
+    OobeScaffold(
+        title = "协议与声明",
+        subtitle = "你需要同意《隐私说明》才可继续使用。\n音频不上传，全部分离在本机完成。",
+        onNext = onNext,
+        enabled = agreed,
+    ) {
+        OobeChoiceCard("《Daijin 人声分离隐私说明》", selected = false, chevron = true) {}
+        Spacer(Modifier.height(28.dp))
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 12.dp),
+                .clickable { onToggle(!agreed) }
+                .padding(vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = { viewModel.finishOnboarding() }) {
-                Text("跳过")
+            Box(
+                Modifier
+                    .size(26.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(if (agreed) Color(0xFF3B6DF6) else Color(0xFFD7DEEA)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (agreed) Icon(Icons.Outlined.Check, null, Modifier.size(18.dp), tint = Color.White)
             }
-            Spacer(Modifier.weight(1f))
-            if (pagerState.currentPage < 3) {
-                OutlinedButton(onClick = {
-                    scope.launch {
-                        pagerState.animateScrollToPage(
-                            pagerState.currentPage + 1,
-                            animationSpec = spring(),
-                        )
-                    }
-                }) { Text("下一步") }
-            } else {
-                Button(onClick = { viewModel.finishOnboarding() }) {
-                    Text("开始使用", modifier = Modifier.padding(horizontal = 12.dp))
-                }
+            Text(
+                text = "我已阅读并同意《隐私说明》",
+                modifier = Modifier.padding(start = 12.dp),
+                style = MaterialTheme.typography.bodyLarge,
+                color = Color(0xFF1D2B4F),
+            )
+        }
+    }
+}
+
+@Composable
+private fun BasicsPage(
+    autoVerify: Boolean,
+    glassOn: Boolean,
+    onAutoVerify: (Boolean) -> Unit,
+    onGlass: (Boolean) -> Unit,
+    onNext: () -> Unit,
+) {
+    OobeScaffold(
+        icon = { Icon(Icons.Outlined.Settings, null, Modifier.size(56.dp), tint = Color(0xFF3B6DF6)) },
+        title = "基础设置",
+        subtitle = "以下选项会作为应用的初始偏好，之后随时可以在设置里修改。",
+        onNext = onNext,
+    ) {
+        Surface(shape = RoundedCornerShape(24.dp), color = Color.White, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
+                OobeSwitchRow("自动校验模型", "下载或导入后立即检查权重是否完整", autoVerify, onAutoVerify)
+                OobeSwitchRow("玻璃材质效果", "底栏与卡片的实时模糊背景", glassOn, onGlass)
             }
         }
     }
 }
 
 @Composable
-private fun OobePage(icon: ImageVector, title: String, body: String) {
+private fun DonePage(onStart: () -> Unit) {
     Column(
         Modifier
             .fillMaxSize()
-            .padding(horizontal = 28.dp),
+            .statusBarsPadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
     ) {
-        OobeIcon(icon)
+        Spacer(Modifier.weight(1f))
+        Surface(
+            shape = RoundedCornerShape(30.dp),
+            color = Color.White,
+            shadowElevation = 10.dp,
+            modifier = Modifier.size(112.dp),
+        ) {
+            Box(Modifier.padding(10.dp)) {
+                Image(
+                    painter = painterResource(R.mipmap.ic_launcher),
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+        Text("设置已完成", fontSize = 32.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1D2B4F))
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "先去「模型库」下载一个权重，\n再回到「分离」导入音频或视频。",
+            style = MaterialTheme.typography.bodyMedium,
+            color = Color(0xFF5A6B90),
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.weight(1.15f))
+        PrimaryPillButton("开始使用", enabled = true, onClick = onStart)
+        Spacer(Modifier.height(96.dp))
+    }
+}
+
+@Composable
+private fun OobeScaffold(
+    title: String,
+    subtitle: String,
+    onNext: () -> Unit,
+    enabled: Boolean = true,
+    icon: (@Composable () -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .padding(horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(Modifier.height(64.dp))
+        if (icon != null) {
+            icon()
+            Spacer(Modifier.height(18.dp))
+        }
         Text(
             text = title,
-            fontSize = 24.sp,
+            fontSize = 34.sp,
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onBackground,
+            color = Color(0xFF111318),
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 24.dp),
         )
+        Spacer(Modifier.height(10.dp))
         Text(
-            text = body,
+            text = subtitle,
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = Color(0xFF8A8F98),
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 12.dp),
+        )
+        Spacer(Modifier.height(30.dp))
+        Column(Modifier.verticalScroll(rememberScrollState())) { content() }
+        Spacer(Modifier.weight(1f))
+        PrimaryPillButton("继续", enabled = enabled, onClick = onNext)
+        Spacer(Modifier.height(92.dp))
+    }
+}
+
+@Composable
+private fun PrimaryPillButton(text: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(54.dp)
+            .clip(RoundedCornerShape(50))
+            .background(if (enabled) Color(0xFFEAF1FF) else Color(0xFFF1F4F9))
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Medium,
+            color = if (enabled) Color(0xFF2C4A8A) else Color(0xFFB6BECF),
         )
     }
 }
 
 @Composable
-private fun OobeIcon(icon: ImageVector) {
-    Box(
-        Modifier
-            .size(96.dp)
-            .clip(CircleShape)
-            .background(
-                Brush.linearGradient(
-                    listOf(
-                        MaterialTheme.colorScheme.primary,
-                        MaterialTheme.colorScheme.tertiary,
-                    ),
-                ),
-            ),
-        contentAlignment = Alignment.Center,
+private fun OobeChoiceCard(text: String, selected: Boolean, chevron: Boolean = false, onClick: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = Color.White,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
     ) {
-        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(44.dp))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 22.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.titleMedium,
+                color = Color(0xFF15171C),
+                modifier = Modifier.weight(1f),
+            )
+            if (selected) {
+                Box(
+                    Modifier
+                        .size(22.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0xFF3B6DF6)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Outlined.Check, null, Modifier.size(14.dp), tint = Color.White)
+                }
+            }
+            if (chevron) {
+                Icon(Icons.Outlined.ArrowForward, null, Modifier.size(20.dp), tint = Color(0xFFB8C0CE))
+            }
+        }
+    }
+}
+
+@Composable
+private fun OobeSwitchRow(title: String, summary: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = Color(0xFF15171C))
+            Text(
+                summary,
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFF8A8F98),
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(checked = checked, onCheckedChange = onChange)
     }
 }

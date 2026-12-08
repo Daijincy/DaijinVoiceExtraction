@@ -19,6 +19,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.RangeSlider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -47,10 +55,15 @@ fun NewJobSheet(
     modelStates: Map<String, ModelStore.State>,
     onSelectModel: (String) -> Unit,
     onDismiss: () -> Unit,
-    onConfirm: () -> Unit,
+    onConfirm: (Float, Float) -> Unit,
 ) {
     val selectedReady = modelStates[selectedModelId]?.status == ModelStore.Status.READY
     val canStart = audio != null && selectedReady
+    // 裁剪窗口：默认整段，拖动两端只处理其中一段
+    val fullDur = (audio?.durationSec ?: 0f).let { if (it > 0.1f) it else 1f }
+    var range by remember(audio?.uri) { mutableStateOf(0f..fullDur) }
+    val trimStart = range.start
+    val trimEnd = if (range.endInclusive >= fullDur - 0.01f) 0f else range.endInclusive
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -72,7 +85,7 @@ fun NewJobSheet(
                     modifier = Modifier.align(Alignment.Center),
                 )
                 IconButton(
-                    onClick = onConfirm,
+                    onClick = { onConfirm(trimStart, trimEnd) },
                     enabled = canStart,
                     modifier = Modifier.align(Alignment.CenterEnd),
                 ) {
@@ -142,6 +155,42 @@ fun NewJobSheet(
                 }
             }
 
+            SectionTitle("裁剪片段")
+            SettingsGroupCard {
+                val dur = fullDur
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(
+                            text = "起 ${fmtClock(range.start)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = "止 ${fmtClock(range.endInclusive)} · 共 ${fmtClock(range.endInclusive - range.start)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    RangeSlider(
+                        value = range,
+                        onValueChange = { r ->
+                            val minSpan = minOf(1f, dur / 10f)
+                            if (r.endInclusive - r.start >= minSpan) range = r
+                        },
+                        valueRange = 0f..dur,
+                    )
+                    Text(
+                        text = if (range.start <= 0.01f && range.endInclusive >= dur - 0.01f) {
+                            "当前保留整段，拖动两端可只分离其中一段。"
+                        } else {
+                            "只处理框选的 ${fmtClock(range.endInclusive - range.start)}，能显著省内存。"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
             SectionTitle("输出")
             SettingsGroupCard {
                 Text(
@@ -153,7 +202,7 @@ fun NewJobSheet(
             }
 
             Button(
-                onClick = onConfirm,
+                onClick = { onConfirm(trimStart, trimEnd) },
                 enabled = canStart,
                 shape = RoundedCornerShape(18.dp),
                 modifier = Modifier
@@ -168,6 +217,11 @@ fun NewJobSheet(
             }
         }
     }
+}
+
+private fun fmtClock(sec: Float): String {
+    val total = sec.coerceAtLeast(0f).toInt()
+    return "%d:%02d".format(total / 60, total % 60)
 }
 
 private fun shortName(display: String): String = when {
