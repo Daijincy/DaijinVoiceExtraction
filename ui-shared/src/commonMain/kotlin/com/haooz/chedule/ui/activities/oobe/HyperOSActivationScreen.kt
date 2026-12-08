@@ -17,8 +17,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -517,9 +519,27 @@ fun HyperOSActivationScreen(
                         backdrop.buttonCenterY = (screenH - ButtonCenterFromBottom).toPx() + buttonDropPx(this)
                         alpha = 1f - out
                     },
+                showWordmark = false,
                 // 淡出到全透明后光场不可见，停逐帧重绘；返回时 bgOut 回落自动恢复。
                 active = backdropActive,
             )
+            // 应用图标 + 品牌名：像参考首屏那样居中偏上，随整页淡出一起退场
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(bottom = screenH * 0.16f)
+                    .graphicsLayer { alpha = 1f - bgOutNow() },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                OobeAppLogo(size = if (screenW / density.density >= 600f) 168.dp else 128.dp)
+                Spacer(Modifier.height(20.dp))
+                Text(
+                    text = "Daijin 人声分离",
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF1B1B1F),
+                )
+            }
         }
 
         // 按钮阴影的几何中心跟随欢迎页玻璃按钮（圆心距底 ButtonCenterFromBottom、直径 ButtonSize）。

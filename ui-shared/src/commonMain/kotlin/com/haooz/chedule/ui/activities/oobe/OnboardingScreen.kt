@@ -804,8 +804,8 @@ private fun OobeStepContent(
 }
 
 /**
- * 完成页说明文字：字标由光场 shader 画（与欢迎页同一套），中心在 41%，
- * 行高约 47dp，说明落在字标下方。坐标按整屏算，不吃安全区。
+ * 完成页说明文字：图标中心在 41%（与欢迎页同一条中轴），说明落在图标下方。
+ * 坐标按整屏算，不吃安全区。
  *
  * @param progress 切页进度，整页按它淡入
  */
@@ -821,6 +821,13 @@ private fun OobeFinishHero(
             // 进度只在绘制阶段读，淡入不触发重组
             .graphicsLayer { alpha = progress() },
     ) {
+        // 字标位置换成应用图标（圆角 logo），说明落在图标下方
+        OobeAppLogo(
+            size = 104.dp,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = maxHeight * 0.41f - 52.dp),
+        )
         Text(
             text = desc(),
             modifier = Modifier

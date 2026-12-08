@@ -71,6 +71,7 @@ internal fun HyperOSWelcomeBackdropSkia(
     state: HyperOSBackdropState,
     modifier: Modifier,
     active: Boolean = true,
+    showWordmark: Boolean = false,
 ) {
     if (!isRuntimeShaderSupported()) {
         // 不支持 runtime shader 的平台回退到静态渐变。
@@ -117,6 +118,7 @@ internal fun HyperOSWelcomeBackdropSkia(
             }
         }
         // 字标单独一层，模糊只作用于该层，不糊背景。
+        if (!showWordmark) return@Box
         Canvas(
             Modifier
                 .fillMaxSize()

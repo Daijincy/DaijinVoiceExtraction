@@ -62,5 +62,11 @@ object OnboardingStr {
     // 完成页正文只有一句说明：标题位置留给与欢迎页同款的「Daijin 人声分离」字标，
     // 这条 title 只作为该步骤的语义标题，不参与渲染。
     val finishTitle = L("Daijin 人声分离", "Daijin Voice", "Daijin 人聲分離", "Daijin 人聲分離", "Daijin 音声分離")
-    val finishDesc = L("设置已完成，开始安排你的课程吧。", "You're all set. Start planning your classes.", "設定已完成，開始安排你的課程吧。", "設定已完成，開始安排你的課程吧。", "設定が完了しました。授業の計画を始めましょう。")
+    val finishDesc = L(
+        "设置已完成，去导入一段音频，把人和伴奏分开吧。",
+        "All set. Import an audio track and split vocals from the backing track.",
+        "設定已完成，去匯入一段音訊，把人聲和伴奏分開吧。",
+        "設定已完成，去匯入一段音訊，把人聲和伴奏分開吧。",
+        "設定が完了しました。音声を取り込み、ボーカルと伴奏に分けましょう。",
+    )
 }
