@@ -942,12 +942,12 @@ private fun BasicSettingsCard(
                 entry = DropdownEntry(
                     items = listOf(
                         DropdownItem(
-                            text = L("分离", "Separate", "分離", "分離", "分離"),
+                            text = L("分离", "Separate", "分離", "分離", "分離")(),
                             selected = state.defaultHomepage == HOMEPAGE_TODAY,
                             onClick = { state.selectDefaultHomepage(HOMEPAGE_TODAY) },
                         ),
                         DropdownItem(
-                            text = L("模型库", "Models", "模型庫", "模型庫", "モデル"),
+                            text = L("模型库", "Models", "模型庫", "模型庫", "モデル")(),
                             selected = state.defaultHomepage == HOMEPAGE_SCHEDULE,
                             onClick = { state.selectDefaultHomepage(HOMEPAGE_SCHEDULE) },
                         ),
