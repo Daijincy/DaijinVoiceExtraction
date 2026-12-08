@@ -54,6 +54,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import android.os.Build
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -210,7 +211,7 @@ private fun WelcomePage(onNext: () -> Unit) {
                     scaleY = scale
                     translationY = rise.toPx()
                 }
-                .blur(blurRadius.dp),
+                .then(if (Build.VERSION.SDK_INT >= 31) Modifier.blur(blurRadius.dp) else Modifier),
         ) {
             Surface(
                 shape = RoundedCornerShape(30.dp),
@@ -220,7 +221,7 @@ private fun WelcomePage(onNext: () -> Unit) {
             ) {
                 Box(Modifier.padding(10.dp)) {
                     Image(
-                        painter = painterResource(R.mipmap.ic_launcher),
+                        painter = painterResource(R.drawable.ic_logo),
                         contentDescription = null,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -238,7 +239,9 @@ private fun WelcomePage(onNext: () -> Unit) {
                     this.alpha = alpha
                     translationY = rise.toPx()
                 }
-                .blur((blurRadius * 0.6f).dp),
+                .then(
+                    if (Build.VERSION.SDK_INT >= 31) Modifier.blur((blurRadius * 0.6f).dp) else Modifier,
+                ),
         )
         Spacer(Modifier.height(8.dp))
         Text(
@@ -373,7 +376,7 @@ private fun DonePage(onStart: () -> Unit) {
         ) {
             Box(Modifier.padding(10.dp)) {
                 Image(
-                    painter = painterResource(R.mipmap.ic_launcher),
+                    painter = painterResource(R.drawable.ic_logo),
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize(),
                 )

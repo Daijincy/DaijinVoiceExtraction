@@ -12,8 +12,8 @@ android {
         applicationId = "com.daijin.voiceext"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 5
+        versionName = "0.5.1"
 
         ndk {
             // 天玑 700 等现代设备均为 arm64；保留 v7a 兜底老机型
