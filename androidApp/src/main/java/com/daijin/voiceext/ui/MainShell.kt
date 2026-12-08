@@ -80,6 +80,12 @@ fun MainShell(viewModel: MainViewModel = viewModel()) {
     }
     val screenKey = ScreenKey(uiState.currentTab, overlay)
 
+    // 系统返回键/手势：设置层退回主界面，结果层退回列表，不再直接杀进程
+    androidx.activity.compose.BackHandler(enabled = settingsOpen) { settingsOpen = false }
+    androidx.activity.compose.BackHandler(enabled = !settingsOpen && overlay == Overlay.RESULT) {
+        viewModel.clearCurrent()
+    }
+
     val audioPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
@@ -151,6 +157,7 @@ fun MainShell(viewModel: MainViewModel = viewModel()) {
                         onOverlap = viewModel::setOverlap,
                         onClearCache = viewModel::clearCache,
                         onClearCrashLog = viewModel::clearCrashLog,
+                        onBack = { settingsOpen = false },
                     )
                     Overlay.PROCESSING -> currentJob?.let { job ->
                         ProcessingScreen(job = job, onCancel = viewModel::cancelCurrent)
@@ -196,18 +203,6 @@ fun MainShell(viewModel: MainViewModel = viewModel()) {
                     viewModel.setTab(2); viewModel.clearCurrent()
                 }) {
                     BottomTabContent("历史", Icons.Outlined.History, uiState.currentTab == 2)
-                }
-            }
-
-            if (settingsOpen) {
-                IconButton(
-                    onClick = { settingsOpen = false },
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .statusBarsPadding()
-                        .padding(start = 8.dp, top = 6.dp),
-                ) {
-                    Icon(Icons.Outlined.ArrowBack, contentDescription = "返回")
                 }
             }
 

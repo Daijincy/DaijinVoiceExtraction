@@ -3,5 +3,7 @@
     <!-- 深色模式启动主题：windowBackground 跟随深色，避免冷启动白屏 -->
     <style name="Theme.课程表" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/launch_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 </resources>

@@ -4,4 +4,12 @@
         <item name="android:windowBackground">@android:color/white</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
     </style>
+
+    <!-- 浅色模式启动主题：必须与 values-night 同名成对，缺了会回退系统默认深色 ActionBar 主题 -->
+    <style name="Theme.课程表" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/launch_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
 </resources>

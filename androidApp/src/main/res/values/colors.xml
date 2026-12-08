@@ -10,5 +10,5 @@
 
     <!-- 启动背景：与主界面背景一致，避免冷启动白屏/二次闪烁 -->
     <color name="launch_background">#FFF7F7F7</color>
-    <color name="ic_launcher_background">#2B1E6E</color>
+    <color name="ic_launcher_background">#FFFFFF</color>
 </resources>
