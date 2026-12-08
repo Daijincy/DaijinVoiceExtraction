@@ -68,6 +68,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.daijin.voiceext.R
+import androidx.compose.runtime.collectAsState
 import com.daijin.voiceext.ui.MainViewModel
 import kotlinx.coroutines.delay
 
@@ -85,8 +86,9 @@ fun OnboardingScreen(viewModel: MainViewModel) {
     var step by remember { mutableIntStateOf(0) }
     var languageZh by remember { mutableStateOf(true) }
     var privacyAgreed by remember { mutableStateOf(false) }
-    var autoVerify by remember { mutableStateOf(true) }
-    var glassOn by remember { mutableStateOf(true) }
+    val saved by viewModel.settings.collectAsState()
+    var autoVerify by remember { mutableStateOf(saved.autoVerify) }
+    var glassOn by remember { mutableStateOf(saved.glassOn) }
 
     Box(
         Modifier
@@ -121,7 +123,11 @@ fun OnboardingScreen(viewModel: MainViewModel) {
                     onGlass = { glassOn = it },
                     onNext = { step = 4 },
                 )
-                Step.Done -> DonePage(onStart = { viewModel.finishOnboarding() })
+                Step.Done -> DonePage(onStart = {
+                    viewModel.setAutoVerify(autoVerify)
+                    viewModel.setGlassOn(glassOn)
+                    viewModel.finishOnboarding()
+                })
             }
         }
 

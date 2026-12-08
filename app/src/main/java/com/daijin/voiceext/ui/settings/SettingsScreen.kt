@@ -42,6 +42,8 @@ fun SettingsScreen(
     crashLog: String?,
     onTheme: (Int) -> Unit,
     onHaptic: (Boolean) -> Unit,
+    onAutoVerify: (Boolean) -> Unit = {},
+    onGlass: (Boolean) -> Unit = {},
     onThreads: (Int) -> Unit,
     onOverlap: (Int) -> Unit,
     onClearCache: () -> Unit,
@@ -61,6 +63,18 @@ fun SettingsScreen(
         item { SectionTitle("外观") }
         item {
             SettingsGroupCard(Modifier.padding(horizontal = 16.dp)) {
+                SwitchRow(
+                    title = "玻璃材质效果",
+                    summary = "底栏与卡片的实时模糊背景（Android 12 及以上）",
+                    checked = settings.glassOn,
+                    onCheckedChange = onGlass,
+                )
+                SwitchRow(
+                    title = "自动校验模型",
+                    summary = "下载或导入权重后立即检查文件完整性",
+                    checked = settings.autoVerify,
+                    onCheckedChange = onAutoVerify,
+                )
                 SwitchRow(
                     title = "触感反馈",
                     summary = "点击与完成任务时的轻震动",

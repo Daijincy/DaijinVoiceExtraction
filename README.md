@@ -2,7 +2,7 @@
 
 本地离线的安卓人声分离工具。不上传音频，模型在本机推理；面向中端安卓设备做了内存与速度取舍，平板限宽自适应。
 
-> 状态：**v0.3.0 — 闪退修复 + 真玻璃 UI + OOBE + 模型自有仓库镜像**。
+> 状态：**v0.6.0 — 闪退彻底修复 + 真玻璃液态底栏 + 五步 OOBE + 历史留存 + 视频导入与片段框选**。
 > 权重镜像在 [Releases/models-v1](https://github.com/Daijincy/DaijinVoiceExtraction/releases/tag/models-v1)，App 内下载优先 GH proxy、失效自动切直连，模型页可单独检验每个模型。
 
 ## 内置模型
@@ -63,3 +63,7 @@ CI：push / PR → 单测 → assembleDebug；APK + 测试报告双构件。
 
 - 应用代码分发条款以仓库 `LICENSE` 为准。
 - 各模型权重许可互不相同（部分非商用/署名要求），**分发前必须逐个核查权重授权**。
+## 界面出处与致谢
+
+- 界面设计参考并移植自 **NexioSchedule**（AGPL-3.0，作者 HaoZai000）：液态玻璃底栏的尺寸/弹簧/跟位参数、OOBE 五步流程与 logo 入场时序均以其为蓝本，代码在本工程内用 Compose 原生 GraphicsLayer + RenderEffect 重写实现，未直接复制其源码。按 AGPL-3.0 要求在此声明出处：<https://github.com/HaoZai000/NexioSchedule>
+- 分离算法权重来自 UVR / Demucs / BS-RoFormer 社区公开模型，导出为 ONNX 后由本工程在设备本地推理，全程离线。

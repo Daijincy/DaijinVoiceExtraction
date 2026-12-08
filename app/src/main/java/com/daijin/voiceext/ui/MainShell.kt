@@ -147,6 +147,8 @@ fun MainShell(viewModel: MainViewModel = viewModel()) {
                         crashLog = uiState.crashLog,
                         onTheme = viewModel::setTheme,
                         onHaptic = viewModel::setHaptic,
+                        onAutoVerify = viewModel::setAutoVerify,
+                        onGlass = viewModel::setGlassOn,
                         onThreads = viewModel::setThreads,
                         onOverlap = viewModel::setOverlap,
                         onClearCache = viewModel::clearCache,
@@ -173,7 +175,7 @@ fun MainShell(viewModel: MainViewModel = viewModel()) {
                     viewModel.setTab(tab)
                     viewModel.clearCurrent()
                 },
-                backdrop = backdrop,
+                backdrop = if (settings.glassOn) backdrop else null,
                 tabsCount = 3,
                 isDark = isDark,
                 modifier = Modifier

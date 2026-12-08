@@ -102,6 +102,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ── 设置 ──────────────────────────────────────────────
     fun setTheme(mode: Int) = settingsStore.setTheme(mode)
     fun setHaptic(enabled: Boolean) = settingsStore.setHaptic(enabled)
+    fun setAutoVerify(enabled: Boolean) = settingsStore.setAutoVerify(enabled)
+    fun setGlassOn(enabled: Boolean) = settingsStore.setGlassOn(enabled)
     fun setThreads(n: Int) = settingsStore.setThreads(n)
     fun setOverlap(level: Int) = settingsStore.setOverlap(level)
 
