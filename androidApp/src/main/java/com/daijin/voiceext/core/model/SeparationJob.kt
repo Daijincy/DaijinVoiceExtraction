@@ -17,6 +17,10 @@ data class SeparationJob(
     val progress: Float = 0f,
     /** 当前阶段文案（解码 / 推理 x/y 块 / 写盘…） */
     val stage: String = "",
+    /** 预计剩余秒（-1 = 尚无估算） */
+    val etaSec: Float = -1f,
+    val chunkDone: Int = 0,
+    val chunkTotal: Int = 0,
     val stems: List<StemResult> = emptyList(),
     val createdAt: Long = System.currentTimeMillis(),
     val error: String? = null,

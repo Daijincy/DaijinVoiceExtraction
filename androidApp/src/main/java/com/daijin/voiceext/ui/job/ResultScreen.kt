@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,6 +50,7 @@ fun ResultScreen(
     job: SeparationJob,
     onBack: () -> Unit,
     onExport: (StemResult, android.net.Uri) -> Unit,
+    onRenameStem: (String, String) -> Unit = { _, _ -> },
 ) {
     var playingKey by remember { mutableStateOf<String?>(null) }
     val player = remember { MediaPlayer() }
@@ -115,8 +117,9 @@ fun ResultScreen(
                 onPlay = { togglePlay(stem) },
                 onExport = {
                     pendingExport = stem
-                    exportLauncher.launch("${baseName}_${stem.label}.wav")
+                    exportLauncher.launch(safeFileName("${baseName}_${stem.label}.wav"))
                 },
+                onRename = { newLabel -> onRenameStem(stem.key, newLabel) },
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
         }
@@ -137,12 +140,15 @@ private fun StemCard(
     playing: Boolean,
     onPlay: () -> Unit,
     onExport: () -> Unit,
+    onRename: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val tint = stemColor(stem.key)
     val sizeMb = remember(stem.filePath) {
         File(stem.filePath).length() / 1_048_576f
     }
+    var showRename by remember { mutableStateOf(false) }
+    var renameText by remember(stem.key) { mutableStateOf(stem.label) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
@@ -175,6 +181,16 @@ private fun StemCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        IconButton(onClick = {
+            renameText = stem.label
+            showRename = true
+        }) {
+            Icon(
+                Icons.Outlined.Edit,
+                contentDescription = "重命名",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         IconButton(onClick = onPlay) {
             Icon(
                 imageVector = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
@@ -190,7 +206,34 @@ private fun StemCard(
             )
         }
     }
+    if (showRename) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showRename = false },
+            title = { Text("重命名分轨") },
+            text = {
+                androidx.compose.material3.OutlinedTextField(
+                    value = renameText,
+                    onValueChange = { renameText = it },
+                    singleLine = true,
+                    label = { Text("轨名") },
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    onRename(renameText)
+                    showRename = false
+                }) { Text("保存") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { showRename = false }) { Text("取消") }
+            },
+        )
+    }
 }
+
+/** 导出文件名清洗：去掉文件系统非法字符。 */
+private fun safeFileName(name: String): String =
+    name.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "stem.wav" }
 
 private fun stemColor(key: String): Color = when (key) {
     StemKeys.VOCALS -> StemVocals

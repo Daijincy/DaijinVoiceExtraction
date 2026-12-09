@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import com.daijin.voiceext.core.engine.EngineConfig
 import com.daijin.voiceext.core.engine.EngineFactory
 import com.daijin.voiceext.core.engine.ModelVerifier
+import com.daijin.voiceext.core.engine.SeparationEngine
 import com.daijin.voiceext.core.CrashGuard
 import com.daijin.voiceext.core.model.AudioSource
 import com.daijin.voiceext.core.model.CatalogModels
@@ -106,6 +107,41 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setGlassOn(enabled: Boolean) = settingsStore.setGlassOn(enabled)
     fun setThreads(n: Int) = settingsStore.setThreads(n)
     fun setOverlap(level: Int) = settingsStore.setOverlap(level)
+
+    /** 语言：写壳子 i18n 中枢并持久化，Compose 快照状态即时重组。 */
+    fun setLanguage(prefName: String) {
+        val pref = runCatching {
+            com.haooz.chedule.i18n.LanguagePref.valueOf(prefName)
+        }.getOrDefault(com.haooz.chedule.i18n.LanguagePref.SYSTEM)
+        com.haooz.chedule.i18n.AppLanguage.set(pref)
+        com.haooz.chedule.i18n.LanguageStore.save(pref)
+    }
+
+    /** 材质档位：走壳子材质中枢（自持久化 + 同步全部玻璃控件）。 */
+    fun setMaterial(level: String) {
+        com.haooz.chedule.ui.utils.AppMaterialSettings.apply(level)
+    }
+
+    // ── 重命名 ────────────────────────────────────────────
+    /** 导入后、开始前：改待处理音频的显示名。 */
+    fun renamePendingAudio(name: String) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        _uiState.update { st ->
+            st.copy(pendingAudio = st.pendingAudio?.copy(displayName = clean))
+        }
+    }
+
+    /** 分离后：改某条分轨的名字（持久化，导出文件名跟随）。 */
+    fun renameStem(jobId: String, stemKey: String, label: String) {
+        val clean = label.trim()
+        if (clean.isEmpty()) return
+        repository.update(jobId) { job ->
+            job.copy(stems = job.stems.map {
+                if (it.key == stemKey) it.copy(label = clean) else it
+            })
+        }
+    }
 
     // ── 模型管理 ──────────────────────────────────────────
     fun downloadModel(id: String) {
@@ -208,7 +244,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             getApplication(),
             model,
             modelStore.fileFor(model.id),
-            EngineConfig(threads = s.threads, overlap = s.overlapFraction),
+            EngineConfig(
+                threads = if (s.threads > 0) s.threads else SeparationEngine.autoThreads(),
+                overlap = s.overlapFraction,
+            ),
         )
         repository.update(id) {
             it.copy(status = JobStatus.PROCESSING, progress = 0f, stage = "加载模型")
@@ -216,9 +255,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         try {
             engine.prepare(model)
             val outputDir = File(getApplication<Application>().filesDir, "separated/$id")
-            val result = engine.split(job, outputDir) { progress, stage ->
-                repository.update(id) { it.copy(progress = progress, stage = stage) }
-            }
+            val result = engine.split(
+                job,
+                outputDir,
+                onProgress = { progress, stage ->
+                    repository.update(id) { it.copy(progress = progress, stage = stage) }
+                },
+                onStats = { done, total, eta ->
+                    repository.update(id) { it.copy(chunkDone = done, chunkTotal = total, etaSec = eta) }
+                },
+            )
             repository.update(id) {
                 it.copy(status = JobStatus.DONE, stems = result.stems, progress = 1f, stage = "完成")
             }

@@ -1,5 +1,8 @@
 package com.daijin.voiceext.ui.job
 
+import android.media.MediaPlayer
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,28 +16,31 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RangeSlider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.ui.unit.sp
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.daijin.voiceext.core.model.AudioSource
 import com.daijin.voiceext.core.model.CatalogModels
@@ -46,6 +52,7 @@ import com.daijin.voiceext.data.ModelStore
 /**
  * 新建任务弹窗（对标参考 AddEditCourseBottomSheet：
  * 标题居中、左✕右✓、分组白卡表单）。
+ * v0.8：音频可重命名；裁剪片段可试听选段。
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -56,6 +63,7 @@ fun NewJobSheet(
     onSelectModel: (String) -> Unit,
     onDismiss: () -> Unit,
     onConfirm: (Float, Float) -> Unit,
+    onRename: (String) -> Unit = {},
 ) {
     val selectedReady = modelStates[selectedModelId]?.status == ModelStore.Status.READY
     val canStart = audio != null && selectedReady
@@ -64,6 +72,45 @@ fun NewJobSheet(
     var range by remember(audio?.uri) { mutableStateOf(0f..fullDur) }
     val trimStart = range.start
     val trimEnd = if (range.endInclusive >= fullDur - 0.01f) 0f else range.endInclusive
+
+    // ── 重命名 ──
+    var showRename by remember { mutableStateOf(false) }
+    var renameText by remember(audio?.uri) { mutableStateOf(audio?.displayName ?: "") }
+
+    // ── 试听选段 ──
+    val context = LocalContext.current
+    val player = remember { MediaPlayer() }
+    val stopHandler = remember { Handler(Looper.getMainLooper()) }
+    var previewing by remember { mutableStateOf(false) }
+    fun stopPreview() {
+        stopHandler.removeCallbacksAndMessages(null)
+        runCatching { player.stop() }
+        previewing = false
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            stopHandler.removeCallbacksAndMessages(null)
+            runCatching { player.stop() }
+            player.release()
+        }
+    }
+    fun startPreview() {
+        val a = audio ?: return
+        runCatching {
+            stopHandler.removeCallbacksAndMessages(null)
+            player.reset()
+            player.setDataSource(context, a.uri)
+            player.prepare()
+            player.seekTo((range.start * 1000).toInt())
+            player.start()
+            previewing = true
+            val durMs = ((range.endInclusive - range.start) * 1000).toLong().coerceAtLeast(200L)
+            stopHandler.postDelayed({
+                runCatching { player.pause() }
+                previewing = false
+            }, durMs)
+        }.onFailure { previewing = false }
+    }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -100,26 +147,44 @@ fun NewJobSheet(
 
             SectionTitle("音频")
             SettingsGroupCard {
-                Column(Modifier.padding(16.dp)) {
-                    Text(
-                        text = audio?.displayName ?: "未选择",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = audio?.let { a ->
-                            val dur = if (a.durationSec > 0) {
-                                val m = (a.durationSec / 60).toInt()
-                                val s = (a.durationSec % 60).toInt()
-                                "%d:%02d".format(m, s)
-                            } else "时长未知"
-                            val mb = a.sizeBytes / 1_048_576f
-                            "$dur · %.1f MB".format(mb)
-                        } ?: "",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
+                Row(
+                    Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = audio?.displayName ?: "未选择",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = audio?.let { a ->
+                                val dur = if (a.durationSec > 0) {
+                                    val m = (a.durationSec / 60).toInt()
+                                    val s = (a.durationSec % 60).toInt()
+                                    "%d:%02d".format(m, s)
+                                } else "时长未知"
+                                val mb = a.sizeBytes / 1_048_576f
+                                "$dur · %.1f MB".format(mb)
+                            } ?: "",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 2.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            renameText = audio?.displayName ?: ""
+                            showRename = true
+                        },
+                        enabled = audio != null,
+                    ) {
+                        Icon(
+                            Icons.Outlined.Edit,
+                            contentDescription = "重命名",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
 
@@ -175,19 +240,39 @@ fun NewJobSheet(
                         value = range,
                         onValueChange = { r ->
                             val minSpan = minOf(1f, dur / 10f)
-                            if (r.endInclusive - r.start >= minSpan) range = r
+                            if (r.endInclusive - r.start >= minSpan) {
+                                if (previewing) stopPreview()
+                                range = r
+                            }
                         },
                         valueRange = 0f..dur,
                     )
-                    Text(
-                        text = if (range.start <= 0.01f && range.endInclusive >= dur - 0.01f) {
-                            "当前保留整段，拖动两端可只分离其中一段。"
-                        } else {
-                            "只处理框选的 ${fmtClock(range.endInclusive - range.start)}，能显著省内存。"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = if (range.start <= 0.01f && range.endInclusive >= dur - 0.01f) {
+                                "当前保留整段，拖动两端可只分离其中一段。"
+                            } else {
+                                "只处理框选的 ${fmtClock(range.endInclusive - range.start)}，能显著省内存。"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(
+                            onClick = { if (previewing) stopPreview() else startPreview() },
+                            enabled = audio != null,
+                        ) {
+                            Icon(
+                                imageVector = if (previewing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = if (previewing) "停止试听" else "试听选段",
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
                 }
             }
 
@@ -216,6 +301,30 @@ fun NewJobSheet(
                 )
             }
         }
+    }
+
+    if (showRename) {
+        AlertDialog(
+            onDismissRequest = { showRename = false },
+            title = { Text("重命名音频") },
+            text = {
+                OutlinedTextField(
+                    value = renameText,
+                    onValueChange = { renameText = it },
+                    singleLine = true,
+                    label = { Text("显示名称") },
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onRename(renameText)
+                    showRename = false
+                }) { Text("保存") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRename = false }) { Text("取消") }
+            },
+        )
     }
 }
 

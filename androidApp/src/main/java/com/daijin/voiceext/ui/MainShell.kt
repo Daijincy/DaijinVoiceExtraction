@@ -155,6 +155,8 @@ fun MainShell(viewModel: MainViewModel = viewModel()) {
                         onAutoVerify = viewModel::setAutoVerify,
                         onThreads = viewModel::setThreads,
                         onOverlap = viewModel::setOverlap,
+                        onLanguage = viewModel::setLanguage,
+                        onMaterial = viewModel::setMaterial,
                         onClearCache = viewModel::clearCache,
                         onClearCrashLog = viewModel::clearCrashLog,
                         onBack = { settingsOpen = false },
@@ -167,6 +169,7 @@ fun MainShell(viewModel: MainViewModel = viewModel()) {
                             job = job,
                             onBack = viewModel::clearCurrent,
                             onExport = viewModel::exportStem,
+                            onRenameStem = { key, label -> viewModel.renameStem(job.id, key, label) },
                         )
                     }
                 }
@@ -237,6 +240,7 @@ fun MainShell(viewModel: MainViewModel = viewModel()) {
             onSelectModel = viewModel::selectModel,
             onDismiss = viewModel::pickAudioDismissed,
             onConfirm = { start, end -> viewModel.confirmJob(start, end) },
+            onRename = viewModel::renamePendingAudio,
         )
     }
 }

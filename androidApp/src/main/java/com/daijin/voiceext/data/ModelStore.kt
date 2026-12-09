@@ -5,6 +5,8 @@ import android.net.Uri
 import com.daijin.voiceext.core.model.CatalogModels
 import com.daijin.voiceext.core.model.probeOnnxFile
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -113,6 +115,11 @@ class ModelStore(private val context: Context) {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
+    /**
+     * 下载权重。v0.8：支持 Range 的源走 4 线程分段并行下载（RandomAccessFile
+     * 定位写 + 原子进度），失败自动回退单流；不支持 Range 的源直接单流。
+     * 落盘后统一 SHA256 校验，多源依次尝试。
+     */
     suspend fun download(id: String): Unit = withContext(Dispatchers.IO) {
         val spec = CatalogModels.byId(id) ?: return@withContext
         if (!spec.downloadable) {
@@ -129,48 +136,40 @@ class ModelStore(private val context: Context) {
         for ((sourceName, url) in candidateUrls(id)) {
             currentCoroutineContext().ensureActive()
             setState(id, State(status = Status.DOWNLOADING, source = sourceName))
-            var conn: HttpURLConnection? = null
             try {
-                conn = URL(url).openConnection() as HttpURLConnection
-                conn.instanceFollowRedirects = true
-                conn.connectTimeout = 15_000
-                conn.readTimeout = 30_000
-                conn.setRequestProperty("User-Agent", "DaijinVoiceExtraction")
-                conn.connect()
-                check(conn.responseCode == 200) { "HTTP ${conn.responseCode}" }
-                val ctype = conn.contentType?.lowercase().orEmpty()
-                check(!ctype.contains("text/html")) { "该源返回网页而非模型（Content-Type: $ctype）" }
-                val total = conn.contentLengthLong.coerceAtLeast(1L)
-                val digest = MessageDigest.getInstance("SHA-256")
-                conn.inputStream.use { input ->
-                    tmp.outputStream().use { out ->
-                        val buf = ByteArray(128 * 1024)
-                        var read = 0L
-                        var lastEmit = 0L
-                        while (true) {
-                            currentCoroutineContext().ensureActive()
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            out.write(buf, 0, n)
-                            digest.update(buf, 0, n)
-                            read += n
-                            if (read - lastEmit > 512 * 1024) {
-                                lastEmit = read
-                                setState(
-                                    id,
-                                    State(
-                                        status = Status.DOWNLOADING,
-                                        progress = (read.toFloat() / total).coerceIn(0f, 1f),
-                                        source = sourceName,
-                                    ),
-                                )
-                            }
-                        }
+                // 探测源：状态码 / Content-Type / 长度 / Range 支持
+                var total = 0L
+                var ranged = false
+                (URL(url).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = true
+                    connectTimeout = 15_000
+                    readTimeout = 30_000
+                    setRequestProperty("User-Agent", UA)
+                    connect()
+                    check(responseCode == 200) { "HTTP $responseCode" }
+                    val ctype = contentType?.lowercase().orEmpty()
+                    check(!ctype.contains("text/html")) { "该源返回网页而非模型（Content-Type: $ctype）" }
+                    total = contentLengthLong.coerceAtLeast(1L)
+                    ranged = getHeaderField("Accept-Ranges")?.contains("bytes") == true
+                    disconnect()
+                }
+                if (ranged && total > 8L * 1_048_576) {
+                    try {
+                        downloadParallel(url, tmp, total, id, sourceName)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // 并行失败（如代理剥离 Range）回退单流
+                        tmp.delete()
+                        downloadSingle(url, tmp, total, id, sourceName)
                     }
+                } else {
+                    downloadSingle(url, tmp, total, id, sourceName)
                 }
                 check(tmp.length() > 1_000_000) { "文件过小，可能不完整" }
+                if (total > 1_000_000) check(tmp.length() == total) { "下载不完整：${tmp.length()}/$total" }
                 probeOnnx(tmp)?.let { reason -> error(reason) }
-                val sha = digest.digest().joinToString("") { "%02x".format(it) }
+                val sha = sha256Of(tmp)
                 if (spec.sha256 != null && !sha.equals(spec.sha256, ignoreCase = true)) {
                     tmp.delete()
                     lastError = "SHA256 不符：期望 ${spec.sha256.take(12)}…，实际 ${sha.take(12)}…（文件被代理改写或下载不完整）"
@@ -189,11 +188,114 @@ class ModelStore(private val context: Context) {
             } catch (e: Exception) {
                 tmp.delete()
                 lastError = "${e.message ?: "网络错误"}（源：$sourceName）"
-            } finally {
-                conn?.disconnect()
             }
         }
         setState(id, State(status = Status.FAILED, error = "所有源均失败：$lastError"))
+    }
+
+    private fun emitProgress(id: String, read: Long, total: Long, sourceName: String) {
+        setState(
+            id,
+            State(
+                status = Status.DOWNLOADING,
+                progress = (read.toFloat() / total).coerceIn(0f, 1f),
+                source = sourceName,
+            ),
+        )
+    }
+
+    /** 单流下载（不支持 Range 的源 / 并行回退）。 */
+    private suspend fun downloadSingle(url: String, tmp: File, total: Long, id: String, sourceName: String) {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        try {
+            conn.instanceFollowRedirects = true
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 30_000
+            conn.setRequestProperty("User-Agent", UA)
+            conn.connect()
+            check(conn.responseCode == 200) { "HTTP ${conn.responseCode}" }
+            conn.inputStream.use { input ->
+                tmp.outputStream().use { out ->
+                    val buf = ByteArray(128 * 1024)
+                    var read = 0L
+                    var lastEmit = 0L
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        read += n
+                        if (read - lastEmit > 512 * 1024) {
+                            lastEmit = read
+                            emitProgress(id, read, total, sourceName)
+                        }
+                    }
+                }
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /** 4 线程分段并行下载：各段独立连接 + 断点续传重试，定位写同一临时文件。 */
+    private suspend fun downloadParallel(url: String, tmp: File, total: Long, id: String, sourceName: String) {
+        val threads = 4
+        val seg = total / threads
+        val done = java.util.concurrent.atomic.AtomicLong(0)
+        val raf = java.io.RandomAccessFile(tmp, "rw")
+        raf.setLength(total)
+        try {
+            kotlinx.coroutines.coroutineScope {
+                (0 until threads).map { i ->
+                    kotlinx.coroutines.async(Dispatchers.IO) {
+                        val segEnd = if (i == threads - 1) total - 1 else (i + 1) * seg - 1
+                        var pos = i * seg
+                        var attempt = 0
+                        while (pos <= segEnd) {
+                            currentCoroutineContext().ensureActive()
+                            var conn: HttpURLConnection? = null
+                            try {
+                                conn = URL(url).openConnection() as HttpURLConnection
+                                conn.instanceFollowRedirects = true
+                                conn.connectTimeout = 15_000
+                                conn.readTimeout = 30_000
+                                conn.setRequestProperty("User-Agent", UA)
+                                conn.setRequestProperty("Range", "bytes=$pos-$segEnd")
+                                conn.connect()
+                                check(conn.responseCode == 206) { "源不支持 Range（HTTP ${conn.responseCode}）" }
+                                conn.inputStream.use { input ->
+                                    val buf = ByteArray(128 * 1024)
+                                    while (pos <= segEnd) {
+                                        currentCoroutineContext().ensureActive()
+                                        val want = minOf(buf.size.toLong(), segEnd - pos + 1).toInt()
+                                        val n = input.read(buf, 0, want)
+                                        if (n < 0) break
+                                        synchronized(raf) {
+                                            raf.seek(pos)
+                                            raf.write(buf, 0, n)
+                                        }
+                                        pos += n
+                                        val d = done.addAndGet(n.toLong())
+                                        if (d % (512 * 1024) < n) emitProgress(id, d, total, sourceName)
+                                    }
+                                }
+                                attempt = 0
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                attempt++
+                                if (attempt > 3) throw e
+                            } finally {
+                                conn?.disconnect()
+                            }
+                        }
+                    }
+                }.awaitAll()
+            }
+        } finally {
+            raf.close()
+        }
+        emitProgress(id, total, total, sourceName)
     }
 
     /** 从 SAF uri 导入 ONNX 权重：先落临时文件，验头部与 SHA256 通过才转正。 */
@@ -236,6 +338,8 @@ class ModelStore(private val context: Context) {
     }
 
     companion object {
+        private const val UA = "DaijinVoiceExtraction"
+
         /** GH 加速前缀：按 gh-proxy 官方规范，直接拼在完整 GitHub URL 前面。 */
         val PROXIES = listOf(
             "https://gh-proxy.org/",

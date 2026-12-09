@@ -51,6 +51,7 @@ class WaveformEngine(
         job: SeparationJob,
         outputDir: File,
         onProgress: (Float, String) -> Unit,
+        onStats: (Int, Int, Float) -> Unit,
     ): SplitResult = withContext(Dispatchers.Default) {
         val sess = session ?: error("引擎未 prepare")
         onProgress(0.02f, "解码音频")
@@ -83,8 +84,10 @@ class WaveformEngine(
                 s0 += step
             }
 
+            var emaMs = 0.0
             starts.forEachIndexed { idx, start ->
                 currentCoroutineContext().ensureActive()
+                val chunkT0 = System.nanoTime()
                 java.util.Arrays.fill(input, 0f)
                 val frames = minOf(chunk, totalFrames - start)
                 for (f in 0 until frames) {
@@ -123,6 +126,9 @@ class WaveformEngine(
                 }
                 val p = 0.08f + 0.80f * (idx + 1f) / starts.size
                 onProgress(p, "分离推理 ${idx + 1}/${starts.size} 块")
+                val ms = (System.nanoTime() - chunkT0) / 1e6
+                emaMs = if (emaMs == 0.0) ms else emaMs * 0.7 + ms * 0.3
+                onStats(idx + 1, starts.size, (emaMs * (starts.size - idx - 1) / 1000.0 + 1.5).toFloat())
             }
 
             onProgress(0.90f, "逐轨合成写盘")

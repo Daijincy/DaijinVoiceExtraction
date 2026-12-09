@@ -23,14 +23,25 @@ class Stft(val nFft: Int, val hop: Int) {
         (0.5 - 0.5 * cos(2.0 * Math.PI * i / nFft)).toFloat()
     }
 
+    // 复用缓冲（v0.8 性能：避免每块数 MB 的重复分配）。
+    // 注意：同一实例非线程安全，流水线请为备料/合成各建一个实例。
+    private var aRe: Array<FloatArray> = emptyArray()
+    private var aIm: Array<FloatArray> = emptyArray()
+    private var sOut = DoubleArray(0)
+    private var sNorm = DoubleArray(0)
+    private val bufR = DoubleArray(nFft)
+    private val bufI = DoubleArray(nFft)
+
     fun frameCount(sampleCount: Int): Int = sampleCount / hop + 1
 
     fun analyze(mono: FloatArray): Spectrogram {
         val t = frameCount(mono.size)
-        val re = Array(bins) { FloatArray(t) }
-        val im = Array(bins) { FloatArray(t) }
-        val bufR = DoubleArray(nFft)
-        val bufI = DoubleArray(nFft)
+        if (aRe.size != bins || (aRe.isNotEmpty() && aRe[0].size < t)) {
+            aRe = Array(bins) { FloatArray(t) }
+            aIm = Array(bins) { FloatArray(t) }
+        }
+        val re = aRe
+        val im = aIm
         val half = nFft / 2
         val n = mono.size
         for (f in 0 until t) {
@@ -58,10 +69,16 @@ class Stft(val nFft: Int, val hop: Int) {
     }
 
     fun synthesize(spec: Spectrogram, length: Int): FloatArray {
-        val out = DoubleArray(length + nFft)
-        val norm = DoubleArray(length + nFft)
-        val bufR = DoubleArray(nFft)
-        val bufI = DoubleArray(nFft)
+        val need = length + nFft
+        if (sOut.size < need) {
+            sOut = DoubleArray(need)
+            sNorm = DoubleArray(need)
+        } else {
+            java.util.Arrays.fill(sOut, 0, need, 0.0)
+            java.util.Arrays.fill(sNorm, 0, need, 0.0)
+        }
+        val out = sOut
+        val norm = sNorm
         for (f in 0 until spec.frames) {
             for (b in 0 until nFft) {
                 val src = if (b < bins) b else nFft - b

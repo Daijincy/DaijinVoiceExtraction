@@ -10,9 +10,10 @@ data class AppSettings(
     /** 0 跟随系统 / 1 浅色 / 2 深色 */
     val themeMode: Int = 0,
     val haptic: Boolean = true,
-    val threads: Int = 2,
+    /** 0 自动 / 2~4 手动 */
+    val threads: Int = 0,
     /** 0 紧凑(0.125) / 1 均衡(0.25) / 2 宽松(0.5) */
-    val overlapLevel: Int = 1,
+    val overlapLevel: Int = 0,
     val onboarded: Boolean = false,
     /** 下载/导入后是否自动校验权重完整 */
     val autoVerify: Boolean = true,
@@ -35,8 +36,8 @@ class SettingsStore(context: Context) {
         AppSettings(
             themeMode = prefs.getInt("theme", 0),
             haptic = prefs.getBoolean("haptic", true),
-            threads = prefs.getInt("threads", 2),
-            overlapLevel = prefs.getInt("overlap", 1),
+            threads = prefs.getInt("threads", 0),
+            overlapLevel = prefs.getInt("overlap", 0),
             onboarded = prefs.getBoolean("onboarded", false),
             autoVerify = com.haooz.chedule.data.storage.AppStorage.store("app_preferences").getBoolean("auto_verify_model", true),
             glassOn = prefs.getBoolean("glass_on", true),

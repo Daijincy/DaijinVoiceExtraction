@@ -9,6 +9,21 @@ import kotlin.math.sin
  */
 object Fft {
 
+    /** radix-3 旋转因子缓存：table[2r][k]=cos、table[2r+1][k]=sin，按长度 n 缓存。 */
+    private val radix3Twiddles = java.util.concurrent.ConcurrentHashMap<Int, Array<DoubleArray>>()
+
+    private fun radix3Table(n: Int): Array<DoubleArray> = radix3Twiddles.getOrPut(n) {
+        Array(6) { DoubleArray(n) }.also { t ->
+            for (r in 0 until 3) {
+                for (k in 0 until n) {
+                    val ang = -2.0 * Math.PI * r * k / n
+                    t[2 * r][k] = cos(ang)
+                    t[2 * r + 1][k] = sin(ang)
+                }
+            }
+        }
+    }
+
     /** 原地正向 FFT。 */
     fun forward(re: DoubleArray, im: DoubleArray) {
         val n = re.size
@@ -96,14 +111,14 @@ object Fft {
             }
             pow2(ar[r], ai[r])
         }
+        val tw = radix3Table(n)
         for (k in 0 until n) {
             val km = k % m
             var sr = 0.0
             var si = 0.0
             for (r in 0 until 3) {
-                val ang = -2.0 * Math.PI * r * k / n
-                val wr = cos(ang)
-                val wi = sin(ang)
+                val wr = tw[2 * r][k]
+                val wi = tw[2 * r + 1][k]
                 sr += wr * ar[r][km] - wi * ai[r][km]
                 si += wr * ai[r][km] + wi * ar[r][km]
             }
