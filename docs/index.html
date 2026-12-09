@@ -193,6 +193,28 @@ section.flat{padding:72px 0;}
 .faq details[open] summary .pm::after{opacity:0;}
 .faq .ans{padding:0 4px 22px;font-size:14.5px;color:var(--ink-2);max-width:46em;}
 
+/* ============ 更新日志 ============ */
+.log{position:relative;padding-left:26px;}
+.log::before{content:"";position:absolute;left:7px;top:8px;bottom:8px;width:2px;background:var(--line);border-radius:2px;}
+.log-item{position:relative;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:26px 28px;margin-bottom:18px;box-shadow:var(--shadow-sm,0 8px 24px -18px rgba(0,0,0,.4));transition:transform var(--t-quick) var(--ease),border-color var(--t-quick) var(--ease);}
+.log-item:hover{transform:translateY(-2px);border-color:var(--ink-3);}
+.log-item::before{content:"";position:absolute;left:-24px;top:32px;width:12px;height:12px;border-radius:50%;background:var(--grad);box-shadow:0 0 0 4px var(--paper);}
+.log-item.now::before{animation:logPulse 2.4s var(--ease) infinite;}
+@keyframes logPulse{0%,100%{box-shadow:0 0 0 4px var(--paper);}50%{box-shadow:0 0 0 9px color-mix(in srgb,var(--violet) 22%,transparent);}}
+.log-top{display:flex;flex-wrap:wrap;align-items:baseline;gap:12px;margin-bottom:6px;}
+.log-ver{font-size:19px;font-weight:900;letter-spacing:.2px;}
+.log-tag{font-size:11.5px;font-weight:700;padding:3px 9px;border-radius:999px;background:var(--grad);color:#fff;}
+.log-date{font-size:12.5px;color:var(--ink-3);margin-left:auto;}
+.log-title{font-size:14.5px;color:var(--ink-2);margin-bottom:16px;}
+.log-group{margin-top:14px;}
+.log-group h4{font-size:12.5px;font-weight:800;letter-spacing:.12em;color:var(--violet);margin-bottom:9px;}
+.log-group ul{list-style:none;display:flex;flex-direction:column;gap:8px;}
+.log-group li{position:relative;padding-left:18px;font-size:14px;line-height:1.75;color:var(--ink-2);}
+.log-group li::before{content:"";position:absolute;left:2px;top:.72em;width:6px;height:6px;border-radius:2px;background:var(--ink-3);transform:rotate(45deg);}
+.log-group li b{color:var(--ink);font-weight:700;}
+.log-foot{margin-top:18px;font-size:13px;color:var(--ink-3);border-top:1px dashed var(--line);padding-top:14px;}
+.log-foot a{text-decoration:underline;}
+
 /* ============ 下载终章 ============ */
 #download{padding-bottom:90px;}
 .download-panel{position:relative;background:var(--card);border:1px solid var(--line);border-radius:22px;padding:46px 44px;display:grid;grid-template-columns:1.1fr .9fr;gap:44px;box-shadow:var(--shadow-lg);overflow:hidden;}
@@ -233,6 +255,10 @@ footer{border-top:1px solid var(--line);padding:34px 0 48px;}
   .models-card{overflow-x:auto;}
   table{min-width:560px;}
   .download-panel{grid-template-columns:1fr;padding:30px 22px;}
+  .log{padding-left:20px;}
+  .log-item{padding:22px 20px;}
+  .log-item::before{left:-19px;}
+  .log-date{margin-left:0;}
   section.flat{padding:52px 0;}
   .phone{width:min(210px,23vh);border-radius:22px;}
   .shots-head{padding-top:22px;}
@@ -285,6 +311,7 @@ footer{border-top:1px solid var(--line);padding:34px 0 48px;}
     <nav class="links">
       <a href="#chapters"><span>特性</span></a>
       <a href="#shots"><span>界面</span></a>
+      <a href="#changelog"><span>更新日志</span></a>
       <a href="#faq"><span>常见问题</span></a>
       <a href="#download"><span>下载</span></a>
     </nav>
@@ -296,7 +323,7 @@ footer{border-top:1px solid var(--line);padding:34px 0 48px;}
       <a class="icon-btn" href="https://github.com/Daijincy/DaijinVoiceExtraction" target="_blank" rel="noopener" aria-label="GitHub 仓库">
         <svg viewBox="0 0 24 24"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>
       </a>
-      <a class="head-dl" id="header-dl" href="https://gh-proxy.org/https://github.com/Daijincy/DaijinVoiceExtraction/releases/download/v0.7.3/DaijinVoice-0.7.3.apk"><svg viewBox="0 0 24 24"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 21h16"/></svg><span>下载</span></a>
+      <a class="head-dl" id="header-dl" href="https://gh-proxy.org/https://github.com/Daijincy/DaijinVoiceExtraction/releases/download/v0.8.1/DaijinVoice-0.7.3.apk"><svg viewBox="0 0 24 24"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 21h16"/></svg><span>下载</span></a>
     </div>
   </div>
   <div id="pbar"><div class="fill"></div></div>
@@ -311,10 +338,10 @@ footer{border-top:1px solid var(--line);padding:34px 0 48px;}
       <p class="sub enter"><span>导入音频或视频，神经网络在你的手机里完成分离。两条音轨各自试听，导出 WAV。文件不上传，断网也能用。</span></p>
       <p class="fits enter"><span>适合翻唱、扒伴奏、消音练唱，以及整理混音素材。</span></p>
       <div class="cta-row enter">
-        <a class="btn btn-primary" id="hero-dl" href="https://gh-proxy.org/https://github.com/Daijincy/DaijinVoiceExtraction/releases/download/v0.7.3/DaijinVoice-0.7.3.apk"><span>下载 APK</span></a>
+        <a class="btn btn-primary" id="hero-dl" href="https://gh-proxy.org/https://github.com/Daijincy/DaijinVoiceExtraction/releases/download/v0.8.1/DaijinVoice-0.7.3.apk"><span>下载 APK</span></a>
         <a class="btn btn-ghost" href="https://github.com/Daijincy/DaijinVoiceExtraction/releases/latest" target="_blank" rel="noopener"><span>GitHub 源站</span></a>
       </div>
-      <p class="note enter"><span id="ver-note">v0.7.3 · 约 61 MB · Android 8.0 起 · 免费开源（AGPL-3.0）</span></p>
+      <p class="note enter"><span id="ver-note">v0.8.1 · 约 61 MB · Android 8.0 起 · 免费开源（AGPL-3.0）</span></p>
     </div>
     <div class="demo enter" id="demo">
       <span class="hint"><span>左右拖动，看它分开</span></span>
@@ -440,7 +467,7 @@ footer{border-top:1px solid var(--line);padding:34px 0 48px;}
       </details>
       <details>
         <summary><span>一首歌要处理多久？</span><span class="pm"></span></summary>
-        <div class="ans"><span>取决于模型和设备。UVR-MDX-NET 在中端设备上大约是歌曲时长的 0.7 到 1.5 倍；两个大模型更慢，建议插电使用。处理时请保持应用在前台。</span></div>
+        <div class="ans"><span>取决于模型和设备。取决于模型和设备。v0.8 起流水线并行后明显更快，UVR-MDX-NET 在中端设备上通常不到歌曲时长；两个大模型更慢，建议插电使用。处理时请保持应用在前台。</span></div>
       </details>
       <details>
         <summary><span>分离结果存在哪里？</span><span class="pm"></span></summary>
@@ -458,6 +485,84 @@ footer{border-top:1px solid var(--line);padding:34px 0 48px;}
   </div>
 </section>
 
+<!-- ===== 更新日志 ===== -->
+<section class="flat" id="changelog">
+  <div class="wrap">
+    <div class="sec-head" data-rv><h2><span>更新日志</span></h2></div>
+    <p class="sec-lead" data-rv style="--d:.06s"><span>每个版本改了什么，写在这里。历史版本与完整说明都在 Releases。</span></p>
+    <div class="log" data-rv style="--d:.12s">
+
+      <article class="log-item now">
+        <div class="log-top">
+          <span class="log-ver">v0.8.1</span>
+          <span class="log-tag">最新</span>
+          <span class="log-date">2026-12-09</span>
+        </div>
+        <p class="log-title"><span>重命名、试听选段、实时进度，以及一次分离质量与速度的双线提升。</span></p>
+        <div class="log-group">
+          <h4>新增</h4>
+          <ul>
+            <li><b>随时改名。</b>导入音频时可重命名；结果页每条声轨也能单独改名，导出文件名跟着走。</li>
+            <li><b>裁剪能试听。</b>选好起点终点，按播放键只听这一段，到终点自动停，拖滑杆即停。</li>
+            <li><b>实时剩余时间。</b>分离页显示「预计剩余」并逐秒递减；进度条按心跳连续推进，不再按块跳变。</li>
+            <li><b>语言与材质。</b>设置页可切换语言（跟随系统 / 简 / 繁 / 日 / 英）与材质档位，推理线程新增「自动」。</li>
+            <li><b>一键跳转。</b>设置页「关于」新增 GitHub 源站与官网入口。</li>
+          </ul>
+        </div>
+        <div class="log-group">
+          <h4>性能</h4>
+          <ul>
+            <li><b>两级流水线。</b>频谱备料与推理 / 合成 / 落盘并行，输入零拷贝，逐块零内存分配。</li>
+            <li><b>更快的 FFT。</b>radix-3 旋转因子缓存 + 缓冲复用，省掉每块数万次三角函数运算。</li>
+            <li><b>默认更省时。</b>重叠 0.25 降到 0.125，推理线程按 CPU 核数自适应。</li>
+            <li><b>权重多线程下载。</b>支持 Range 的源走 4 段并行 + 断点重试，失败自动回退单流，SHA-256 照校验。</li>
+          </ul>
+        </div>
+        <div class="log-group">
+          <h4>修复</h4>
+          <ul>
+            <li><b>人声残留伴奏。</b>左右声道共用同一块频谱缓冲，右声道会覆盖左声道，导致模型输入退化；现已分离写入。</li>
+            <li><b>重命名闪退。</b>输入框依赖的样式接口与运行时版本不匹配，改为自绘输入框，视觉保持一致。</li>
+          </ul>
+        </div>
+      </article>
+
+      <article class="log-item">
+        <div class="log-top">
+          <span class="log-ver">v0.7.3</span>
+          <span class="log-date">2026-12-08</span>
+        </div>
+        <p class="log-title"><span>真液态玻璃底栏、首启引导与三引擎稳定版。</span></p>
+        <div class="log-group">
+          <ul>
+            <li>底栏与卡片使用真实折射玻璃材质，深浅色一致。</li>
+            <li>首次启动引导：语言、隐私协议、基础设置。</li>
+            <li>三个模型（UVR-MDX-NET / BS-RoFormer / htdemucs）自有镜像 + 多源加速 + 完整性校验。</li>
+            <li>内存管线重写，长音频不再闪退；崩溃日志可在设置页查看与复制。</li>
+          </ul>
+        </div>
+      </article>
+
+      <article class="log-item">
+        <div class="log-top">
+          <span class="log-ver">v0.6.0 – v0.7.2</span>
+          <span class="log-date">2026-12-06 起</span>
+        </div>
+        <p class="log-title"><span>从占位引擎到真实推理的演进。</span></p>
+        <div class="log-group">
+          <ul>
+            <li>接入 ONNX 推理与自研 FFT / STFT / 重采样，导出标准 WAV。</li>
+            <li>任务流三页重构：分离、模型库、历史。</li>
+            <li>模型权重迁到自有 Release 镜像，支持本地导入与单独检验。</li>
+          </ul>
+        </div>
+      </article>
+
+      <p class="log-foot"><span>更早的版本与逐条提交见 <a href="https://github.com/Daijincy/DaijinVoiceExtraction/releases" target="_blank" rel="noopener">GitHub Releases</a> 与 <a href="https://github.com/Daijincy/DaijinVoiceExtraction/commits/main" target="_blank" rel="noopener">提交历史</a>。</span></p>
+    </div>
+  </div>
+</section>
+
 <!-- ===== 下载终章 ===== -->
 <section class="flat" id="download">
   <div class="wrap">
@@ -465,19 +570,19 @@ footer{border-top:1px solid var(--line);padding:34px 0 48px;}
     <p class="sec-lead" data-rv style="--d:.06s"><span>装好应用，下载一个模型，就可以开始分离。</span></p>
     <div class="download-panel" data-rv style="--d:.12s">
       <div class="dl-left">
-        <div class="ver"><span id="ver-line">v0.7.3 · Android 8.0 起 · arm64 / armeabi · 约 61 MB</span></div>
+        <div class="ver"><span id="ver-line">v0.8.1 · Android 8.0 起 · arm64 / armeabi · 约 61 MB</span></div>
         <div class="dl-buttons">
-          <a class="dl-btn dl-primary" id="dl-proxy" href="https://gh-proxy.org/https://github.com/Daijincy/DaijinVoiceExtraction/releases/download/v0.7.3/DaijinVoice-0.7.3.apk">
+          <a class="dl-btn dl-primary" id="dl-proxy" href="https://gh-proxy.org/https://github.com/Daijincy/DaijinVoiceExtraction/releases/download/v0.8.1/DaijinVoice-0.7.3.apk">
             <span><span>加速下载</span><small><span>gh-proxy 镜像，国内网络推荐</span></small></span><span>↓</span>
           </a>
-          <a class="dl-btn dl-secondary" id="dl-proxy2" href="https://ghproxy.net/https://github.com/Daijincy/DaijinVoiceExtraction/releases/download/v0.7.3/DaijinVoice-0.7.3.apk">
+          <a class="dl-btn dl-secondary" id="dl-proxy2" href="https://ghproxy.net/https://github.com/Daijincy/DaijinVoiceExtraction/releases/download/v0.8.1/DaijinVoice-0.7.3.apk">
             <span><span>备用加速</span><small><span>ghproxy.net，上一节点失效时用</span></small></span><span>↓</span>
           </a>
-          <a class="dl-btn dl-secondary" id="dl-origin" href="https://github.com/Daijincy/DaijinVoiceExtraction/releases/download/v0.7.3/DaijinVoice-0.7.3.apk" target="_blank" rel="noopener">
+          <a class="dl-btn dl-secondary" id="dl-origin" href="https://github.com/Daijincy/DaijinVoiceExtraction/releases/download/v0.8.1/DaijinVoice-0.7.3.apk" target="_blank" rel="noopener">
             <span><span>源站下载</span><small><span>GitHub 原始资产，海外网络更快</span></small></span><span>↗</span>
           </a>
         </div>
-        <p class="dl-tip"><span>历史版本与更新说明见 <a href="https://github.com/Daijincy/DaijinVoiceExtraction/releases" target="_blank" rel="noopener">Releases</a>。每次发布都经过 1034 项自动化测试。</span></p>
+        <p class="dl-tip"><span>历史版本与更新说明见 <a href="https://github.com/Daijincy/DaijinVoiceExtraction/releases" target="_blank" rel="noopener">Releases</a>。每次发布都经过完整自动化测试。</span></p>
       </div>
       <div class="dl-right">
         <ol>
@@ -712,7 +817,7 @@ requestAnimationFrame(function(){requestAnimationFrame(function(){document.body.
       if(e.isIntersecting){links.forEach(function(a){a.classList.remove('on');});var a=map[e.target.id];if(a)a.classList.add('on');}
     });
   },{rootMargin:'-30% 0px -60% 0px'});
-  ['chapters','shots','faq','download'].forEach(function(id){var el=document.getElementById(id);if(el)io.observe(el);});
+  ['chapters','shots','faq','changelog','download'].forEach(function(id){var el=document.getElementById(id);if(el)io.observe(el);});
 })();
 
 /* ===== 自动跟随最新 Release ===== */
@@ -731,7 +836,7 @@ requestAnimationFrame(function(){requestAnimationFrame(function(){document.body.
     var line=document.getElementById('ver-line');
     if(line)line.textContent=tag+' · Android 8.0 起 · arm64 / armeabi · '+mb;
   }
-  apply('v0.7.3','DaijinVoice-0.7.3.apk',0);
+  apply('v0.8.1','DaijinVoice-0.8.1.apk',0);
   try{
     fetch('https://api.github.com/repos/Daijincy/DaijinVoiceExtraction/releases/latest',{headers:{'Accept':'application/vnd.github+json'}})
       .then(function(r){return r.ok?r.json():null;})
