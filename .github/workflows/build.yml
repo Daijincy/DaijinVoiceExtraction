@@ -35,6 +35,9 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Dep insight
+        run: ./gradlew :androidApp:dependencyInsight --configuration debugRuntimeClasspath --dependency androidx.compose.foundation:foundation 2>&1 | head -120
+
       - name: Unit tests (app + core)
         run: ./gradlew :androidApp:testDebugUnitTest :core:jvmTest --stacktrace
 
