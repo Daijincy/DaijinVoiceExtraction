@@ -52,28 +52,44 @@ fun ProcessingScreen(
 ) {
     val model = CatalogModels.byId(job.modelId)
 
-    // 连续进度：单调不回退，块边界到来时与真实进度取大
+    // 连续进度：单调不回退；ETA 按块起点锚定后随时间实时递减
     var display by remember(job.id) { mutableStateOf(job.progress) }
-    val chunkT0 = remember(job.chunkDone) { SystemClock.elapsedRealtime() }
+    var liveEta by remember(job.id) { mutableStateOf(0f) }
     val currentJob by rememberUpdatedState(job)
-    val currentT0 by rememberUpdatedState(chunkT0)
     LaunchedEffect(job.id) {
+        var seenDone = -1
+        var etaAtBoundary = 0f
+        var t0 = SystemClock.elapsedRealtime()
         while (isActive) {
             val j = currentJob
-            val target = when {
-                j.status != JobStatus.PROCESSING -> j.progress
-                j.chunkTotal > 0 && j.etaSec > 0f && j.chunkDone < j.chunkTotal -> {
-                    val perChunkMs = (j.etaSec * 1000f) / (j.chunkTotal - j.chunkDone)
-                    val elapsed = (SystemClock.elapsedRealtime() - currentT0).toFloat()
-                    val frac = (elapsed / perChunkMs.coerceAtLeast(200f)).coerceIn(0f, 0.92f)
+            val now = SystemClock.elapsedRealtime()
+            if (j.status != JobStatus.PROCESSING) {
+                display = j.progress
+                liveEta = 0f
+            } else {
+                // 新的一块完成时，重置 ETA 锚点
+                if (j.chunkDone != seenDone) {
+                    seenDone = j.chunkDone
+                    etaAtBoundary = j.etaSec
+                    t0 = now
+                }
+                val elapsedSec = (now - t0) / 1000f
+                liveEta = (etaAtBoundary - elapsedSec).coerceAtLeast(0f)
+                val remainChunks = (j.chunkTotal - j.chunkDone).coerceAtLeast(1)
+                val perChunkSec = if (etaAtBoundary > 0f) etaAtBoundary / remainChunks else 0f
+                val chunkFrac = if (perChunkSec > 0.05f) (elapsedSec / perChunkSec).coerceIn(0f, 0.92f) else 0f
+                val target = if (j.chunkTotal > 0) {
                     val span = 0.80f / j.chunkTotal
                     val boundary = 0.08f + span * (j.chunkDone + 1)
-                    (0.08f + span * (j.chunkDone + frac)).coerceAtMost(boundary - 0.003f)
+                    maxOf(
+                        j.progress,
+                        (0.08f + span * (j.chunkDone + chunkFrac)).coerceAtMost(boundary - 0.003f),
+                    )
+                } else {
+                    j.progress
                 }
-                else -> j.progress
+                display = maxOf(display, target).coerceAtMost(0.999f)
             }
-            if (j.status != JobStatus.PROCESSING) display = j.progress
-            else if (target > display) display = target
             delay(160)
         }
     }
@@ -138,9 +154,9 @@ fun ProcessingScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 12.dp),
         )
-        if (job.status == JobStatus.PROCESSING && job.etaSec > 0f) {
+        if (job.status == JobStatus.PROCESSING && liveEta > 0f) {
             Text(
-                text = "预计剩余 ${fmtClock(job.etaSec)}",
+                text = "预计剩余 ${fmtClock(liveEta)}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(top = 4.dp),

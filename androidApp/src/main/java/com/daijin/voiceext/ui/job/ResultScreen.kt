@@ -43,6 +43,7 @@ import com.daijin.voiceext.core.theme.StemInstrumental
 import com.daijin.voiceext.core.theme.StemOther
 import com.daijin.voiceext.core.theme.StemVocals
 import com.daijin.voiceext.core.ui.LargeTitle
+import com.daijin.voiceext.core.ui.RenameTextField
 import java.io.File
 
 @Composable
@@ -211,11 +212,10 @@ private fun StemCard(
             onDismissRequest = { showRename = false },
             title = { Text("重命名分轨") },
             text = {
-                androidx.compose.material3.OutlinedTextField(
+                RenameTextField(
                     value = renameText,
                     onValueChange = { renameText = it },
-                    singleLine = true,
-                    label = { Text("轨名") },
+                    label = "轨名",
                 )
             },
             confirmButton = {

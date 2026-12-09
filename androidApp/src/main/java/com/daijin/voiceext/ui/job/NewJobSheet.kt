@@ -26,7 +26,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import com.daijin.voiceext.core.model.AudioSource
 import com.daijin.voiceext.core.model.CatalogModels
 import com.daijin.voiceext.core.ui.OptionChip
+import com.daijin.voiceext.core.ui.RenameTextField
 import com.daijin.voiceext.core.ui.SectionTitle
 import com.daijin.voiceext.core.ui.SettingsGroupCard
 import com.daijin.voiceext.data.ModelStore
@@ -308,11 +308,10 @@ fun NewJobSheet(
             onDismissRequest = { showRename = false },
             title = { Text("重命名音频") },
             text = {
-                OutlinedTextField(
+                RenameTextField(
                     value = renameText,
                     onValueChange = { renameText = it },
-                    singleLine = true,
-                    label = { Text("显示名称") },
+                    label = "显示名称",
                 )
             },
             confirmButton = {

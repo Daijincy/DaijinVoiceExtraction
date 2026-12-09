@@ -105,6 +105,11 @@ class MdxEngine(
         val ready = ArrayBlockingQueue<Prepared>(2)
         val prepStft = Stft(N_FFT, HOP)
         val postStft = Stft(N_FFT, HOP)
+        // 备料频谱写入这两块复用数组：先写 L 填平面 0/1，再写 R 填 2/3，
+        // 避免两次 analyze 落到同一块缓冲而互相覆盖（v0.8.1 修复人声残留伴奏）。
+        val prepFrames = chunkSamples / HOP + 1
+        val prepRe = Array(DIM_F) { FloatArray(prepFrames) }
+        val prepIm = Array(DIM_F) { FloatArray(prepFrames) }
         val env = OrtEnvironment.getEnvironment()
         val inputName = sess.inputNames.first()
         val shape = longArrayOf(1, 4, DIM_F.toLong(), DIM_T.toLong())
@@ -203,16 +208,23 @@ class MdxEngine(
                     p.segL[f] = clip.samples[(start + f) * 2]
                     p.segR[f] = clip.samples[(start + f) * 2 + 1]
                 }
-                val specL = prepStft.analyze(p.segL)
-                val specR = prepStft.analyze(p.segR)
                 val plane = DIM_F * DIM_T
+                // 左声道：写平面 0（实部）/ 1（虚部）
+                prepStft.analyzeInto(p.segL, prepRe, prepIm, prepFrames)
                 for (f in 0 until DIM_T) {
                     for (b in 0 until DIM_F) {
                         val base = b * DIM_T + f
-                        p.buf.put(base, specL.re[b][f])
-                        p.buf.put(plane + base, specL.im[b][f])
-                        p.buf.put(2 * plane + base, specR.re[b][f])
-                        p.buf.put(3 * plane + base, specR.im[b][f])
+                        p.buf.put(base, prepRe[b][f])
+                        p.buf.put(plane + base, prepIm[b][f])
+                    }
+                }
+                // 右声道：写平面 2/3（同一块复用数组，此时左声道已进 buf）
+                prepStft.analyzeInto(p.segR, prepRe, prepIm, prepFrames)
+                for (f in 0 until DIM_T) {
+                    for (b in 0 until DIM_F) {
+                        val base = b * DIM_T + f
+                        p.buf.put(2 * plane + base, prepRe[b][f])
+                        p.buf.put(3 * plane + base, prepIm[b][f])
                     }
                 }
                 putReady(p)

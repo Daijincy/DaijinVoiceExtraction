@@ -239,3 +239,39 @@ fun SoftCard(
         androidx.compose.foundation.layout.Column(content = content)
     }
 }
+
+/**
+ * 底部/对话框用的单行文本输入（自绘，替代 material3 TextField）。
+ * 说明：material3 的 TextField 走 foundation style API，在本工程
+ * foundation 1.12.1 运行时下会 AbstractMethodError（点重命名即崩），故自绘。
+ */
+@Composable
+fun RenameTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier.fillMaxWidth()) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        androidx.compose.foundation.text.BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                color = MaterialTheme.colorScheme.onSurface,
+            ),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+        )
+    }
+}

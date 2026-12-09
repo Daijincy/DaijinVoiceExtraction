@@ -25,8 +25,6 @@ class Stft(val nFft: Int, val hop: Int) {
 
     // 复用缓冲（v0.8 性能：避免每块数 MB 的重复分配）。
     // 注意：同一实例非线程安全，流水线请为备料/合成各建一个实例。
-    private var aRe: Array<FloatArray> = emptyArray()
-    private var aIm: Array<FloatArray> = emptyArray()
     private var sOut = DoubleArray(0)
     private var sNorm = DoubleArray(0)
     private val bufR = DoubleArray(nFft)
@@ -36,12 +34,19 @@ class Stft(val nFft: Int, val hop: Int) {
 
     fun analyze(mono: FloatArray): Spectrogram {
         val t = frameCount(mono.size)
-        if (aRe.size != bins || (aRe.isNotEmpty() && aRe[0].size < t)) {
-            aRe = Array(bins) { FloatArray(t) }
-            aIm = Array(bins) { FloatArray(t) }
-        }
-        val re = aRe
-        val im = aIm
+        val re = Array(bins) { FloatArray(t) }
+        val im = Array(bins) { FloatArray(t) }
+        analyzeInto(mono, re, im, t)
+        return Spectrogram(re, im, t, bins)
+    }
+
+    /**
+     * 把频谱写入调用方提供的数组（v0.8：避免复用内部缓冲导致 L/R 互相覆盖）。
+     * 调用方须保证 re/im 行数与 bins 一致、列数 ≥ frames，否则按缺省安全裁剪。
+     */
+    fun analyzeInto(mono: FloatArray, re: Array<FloatArray>, im: Array<FloatArray>, frames: Int = frameCount(mono.size)) {
+        val rows = minOf(bins, re.size, im.size)
+        val t = frames
         val half = nFft / 2
         val n = mono.size
         for (f in 0 until t) {
@@ -60,12 +65,11 @@ class Stft(val nFft: Int, val hop: Int) {
                 bufI[i] = 0.0
             }
             Fft.forward(bufR, bufI)
-            for (b in 0 until bins) {
-                re[b][f] = bufR[b].toFloat()
-                im[b][f] = bufI[b].toFloat()
+            for (b in 0 until rows) {
+                if (f < re[b].size) re[b][f] = bufR[b].toFloat()
+                if (f < im[b].size) im[b][f] = bufI[b].toFloat()
             }
         }
-        return Spectrogram(re, im, t, bins)
     }
 
     fun synthesize(spec: Spectrogram, length: Int): FloatArray {
