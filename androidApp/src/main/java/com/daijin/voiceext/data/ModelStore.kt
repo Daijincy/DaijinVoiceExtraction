@@ -247,7 +247,7 @@ class ModelStore(private val context: Context) {
         try {
             kotlinx.coroutines.coroutineScope {
                 (0 until threads).map { i ->
-                    kotlinx.coroutines.async(Dispatchers.IO) {
+                    async(Dispatchers.IO) {
                         val segEnd = if (i == threads - 1) total - 1 else (i + 1) * seg - 1
                         var pos = i * seg
                         var attempt = 0
