@@ -40,6 +40,13 @@ jobs:
         with:
           targets: aarch64-apple-ios,aarch64-apple-ios-sim
 
+      # runner 预装了 rustup 但 ~/.cargo/bin 不一定在 PATH 里；保证 Gradle 的 cargo 任务能找到 cargo
+      - name: Ensure Cargo on PATH
+        run: |
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/cargo" --version
+          "$HOME/.cargo/bin/rustup" target list --installed | grep aarch64-apple-ios
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
