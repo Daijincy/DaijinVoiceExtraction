@@ -33,7 +33,19 @@ iosApp/                                                 ← Swift 宿主（Xcode
 | 模型单独检验 | ORT 真加载 + dummy 推理 | Core ML 编译加载 + 全零频谱 dummy 推理 |
 | 崩溃日志 | 未捕获异常落盘 | `NSSetUncaughtExceptionHandler` 落盘（Kotlin 崩溃转 SIGABRT 由系统 Crash Report 记录） |
 
-其余（OOBE、主题/材质/语言、液态玻璃底栏、任务进度 ETA、重命名、导出另存、历史、缓存清理、崩溃日志查看）逐行复用同一份 compose 代码。
+| 底栏 | 自绘液态玻璃底栏 `LiquidGlassBottomBar`（原版不动） | 系统原生 `UITabBar`（经 `UIKitView` 嵌入 Compose，SF Symbols：waveform / square.stack.3d.up / clock.arrow.circlepath） |
+| 提示条 | Material `SnackbarHost` | 原生玻璃 HUD（`IosToast` 接管 `showToast`） |
+
+其余（OOBE、主题/材质/语言、任务进度 ETA、重命名、导出另存、历史、缓存清理、崩溃日志查看、设置页右上角入口等）逐行复用同一份 compose 代码。
+
+### 交互控件的原生替换（`PlatformBottomBar`）
+
+`commonMain/platform/Platform.kt` 声明 `expect PlatformBottomBar(tabs, selectedTab, onTabSelected, backdrop, modifier)`：
+
+- **Android**（`androidMain/.../PlatformBottomBarAndroid.kt`）：原版 `LiquidGlassBottomBar` + `LiquidGlassBottomTab`，参数与原 `MainShell` 内联写法一致（三条 tab、限宽 520dp、底部安全区 + 14dp 边距）。
+- **iOS**（`iosMain/.../PlatformBottomBarIos.kt`）：`UIKitView` 嵌原生 `UITabBar`，`items = UITabBarItem(title, UIImage.systemImageNamed(symbol), tag)`，Compose 状态经 `update` 单向驱动 `selectedItem`，点击经 `UITabBarDelegateProtocol` 回调 `onTabSelected`；高度 50dp 悬浮于底部安全区之上。
+- **提示条**：`MainShell` 的 `LaunchedEffect(uiState.notice)` 在 iOS 改为 `showToast()`（原生 HUD），Android 仍走 Snackbar。
+- 其余交互控件本身已是系统原生：选音频/导出走 `UIDocumentPickerViewController`、返回手势走 `NavigationBackHandlerFor`、OOBE 与各页仍为共享 Compose UI（保持与 Android 1:1）。
 
 ## 启动流程 / OOBE 动效
 

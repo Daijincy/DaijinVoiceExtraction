@@ -14,16 +14,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.height
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.unit.sp
-import androidx.compose.material3.Text
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material3.MaterialTheme
@@ -37,15 +29,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.daijin.voiceext.platform.BottomTabItem
+import com.daijin.voiceext.platform.PlatformBottomBar
 import com.daijin.voiceext.platform.rememberAudioPicker
 import com.haooz.nexioui.navigationback.NavigationBackHandlerFor
 import com.daijin.voiceext.core.model.JobStatus
-import com.haooz.chedule.ui.components.LiquidGlassBottomBar
-import com.haooz.chedule.ui.components.LiquidGlassBottomTab
+import com.haooz.chedule.data.platform.showToast
+import com.haooz.chedule.ui.utils.isIosPlatform
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
 import com.daijin.voiceext.ui.history.HistoryScreen
@@ -57,6 +50,13 @@ import com.daijin.voiceext.ui.models.ModelsScreen
 import com.daijin.voiceext.ui.settings.SettingsScreen
 
 private enum class Overlay { NONE, PROCESSING, RESULT, SETTINGS }
+
+/** 底栏三个入口；symbol 为 iOS SF Symbol 名 */
+private val mainTabs = listOf(
+    BottomTabItem("分离", Icons.Outlined.GraphicEq, "waveform"),
+    BottomTabItem("模型库", Icons.Outlined.Storage, "square.stack.3d.up"),
+    BottomTabItem("历史", Icons.Outlined.History, "clock.arrow.circlepath"),
+)
 
 private data class ScreenKey(val tab: Int, val overlay: Overlay)
 
@@ -97,9 +97,10 @@ fun MainShell(viewModel: MainViewModel = viewModel { MainViewModel() }) {
         picked?.let(viewModel::pickAudio)
     }
 
+    // 提示：iOS 走系统原生 HUD（IosToast 已接管 showToast），Android 保持 Material Snackbar
     LaunchedEffect(uiState.notice) {
         uiState.notice?.let {
-            snackbar.showSnackbar(it)
+            if (isIosPlatform) showToast(it) else snackbar.showSnackbar(it)
             viewModel.consumeNotice()
         }
     }
@@ -182,37 +183,17 @@ fun MainShell(viewModel: MainViewModel = viewModel { MainViewModel() }) {
         }
 
         if (overlay == Overlay.NONE) {
-            LiquidGlassBottomBar(
-                selectedTabIndex = { uiState.currentTab },
+            // 底栏：Android 原版液态玻璃自绘底栏；iOS 系统原生 UITabBar
+            PlatformBottomBar(
+                tabs = mainTabs,
+                selectedTab = uiState.currentTab,
                 onTabSelected = { tab ->
                     viewModel.setTab(tab)
                     viewModel.clearCurrent()
                 },
                 backdrop = backdrop,
-                tabsCount = 3,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .widthIn(max = 520.dp)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-            ) {
-                LiquidGlassBottomTab(onClick = {
-                    viewModel.setTab(0); viewModel.clearCurrent()
-                }) {
-                    BottomTabContent("分离", Icons.Outlined.GraphicEq, uiState.currentTab == 0)
-                }
-                LiquidGlassBottomTab(onClick = {
-                    viewModel.setTab(1); viewModel.clearCurrent()
-                }) {
-                    BottomTabContent("模型库", Icons.Outlined.Storage, uiState.currentTab == 1)
-                }
-                LiquidGlassBottomTab(onClick = {
-                    viewModel.setTab(2); viewModel.clearCurrent()
-                }) {
-                    BottomTabContent("历史", Icons.Outlined.History, uiState.currentTab == 2)
-                }
-            }
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
 
             // 设置入口：右上角玻璃圆钮
             if (uiState.currentTab == 0) {
@@ -228,13 +209,15 @@ fun MainShell(viewModel: MainViewModel = viewModel { MainViewModel() }) {
             }
         }
 
-        SnackbarHost(
-            hostState = snackbar,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 92.dp),
-        )
+        if (!isIosPlatform) {
+            SnackbarHost(
+                hostState = snackbar,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 92.dp),
+            )
+        }
     }
 
     if (uiState.pendingAudio != null) {
@@ -248,22 +231,4 @@ fun MainShell(viewModel: MainViewModel = viewModel { MainViewModel() }) {
             onRename = viewModel::renamePendingAudio,
         )
     }
-}
-
-/** 底栏单个 Tab 的图标 + 文案（选中态加重）。 */
-@Composable
-private fun BottomTabContent(label: String, icon: ImageVector, selected: Boolean) {
-    Icon(
-        imageVector = icon,
-        contentDescription = label,
-        modifier = Modifier.size(22.dp),
-        tint = if (selected) MaterialTheme.colorScheme.onSurface
-        else MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    Text(
-        text = label,
-        fontSize = 11.sp,
-        color = if (selected) MaterialTheme.colorScheme.onSurface
-        else MaterialTheme.colorScheme.onSurfaceVariant,
-    )
 }

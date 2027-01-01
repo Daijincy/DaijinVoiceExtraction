@@ -1,10 +1,13 @@
 package com.daijin.voiceext.platform
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import com.daijin.voiceext.core.audio.PcmClip
 import com.daijin.voiceext.core.engine.EngineConfig
 import com.daijin.voiceext.core.engine.SeparationEngine
 import com.daijin.voiceext.core.model.ModelSpec
+import com.haooz.softglass.backdrop.GlassBackdrop
 
 /**
  * 跨平台层（commonMain 声明，androidMain / iosMain 各自实现）。
@@ -158,3 +161,29 @@ expect fun rememberModelImporter(onPicked: (PickedFile?) -> Unit): () -> Unit
 /** 导出分轨：返回 (源文件路径, 建议文件名) -> Unit 的触发函数。 */
 @Composable
 expect fun rememberStemExporter(onDone: (Boolean) -> Unit): (String, String) -> Unit
+
+// ── 底部导航栏（Android: 自绘液态玻璃底栏；iOS: 原生 UITabBar）───────────────
+
+/**
+ * 底栏一项：文案 + Android 侧图标 + iOS 侧 SF Symbol 名。
+ * 两端各用本平台最合适的呈现：Android 保持原版液态玻璃自绘底栏不动，
+ * iOS 交给系统 UITabBar（原生玻璃材质、原生点击反馈、VoiceOver 原生可达）。
+ */
+data class BottomTabItem(
+    val label: String,
+    val icon: ImageVector,
+    val symbol: String,
+)
+
+/**
+ * 底栏。[modifier] 只负责外层对齐（`align(BottomCenter)`），
+ * 具体尺寸/安全区由各平台 actual 自行处理。
+ */
+@Composable
+expect fun PlatformBottomBar(
+    tabs: List<BottomTabItem>,
+    selectedTab: Int,
+    onTabSelected: (Int) -> Unit,
+    backdrop: GlassBackdrop,
+    modifier: Modifier,
+)
