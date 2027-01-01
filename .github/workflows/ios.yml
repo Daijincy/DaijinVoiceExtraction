@@ -84,6 +84,7 @@ jobs:
 
       - name: Build app (unsigned)
         run: |
+          set -o pipefail
           cd iosApp
           xcodebuild \
             -project DaijinVoice.xcodeproj \
@@ -94,15 +95,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            | xcbeautify || xcodebuild \
-              -project DaijinVoice.xcodeproj \
-              -scheme DaijinVoice \
-              -sdk iphoneos \
-              -configuration Debug \
-              -derivedDataPath build \
-              CODE_SIGNING_ALLOWED=NO \
-              CODE_SIGNING_REQUIRED=NO \
-              CODE_SIGN_IDENTITY=""
+            2>&1 | tee /tmp/xcodebuild.log | grep -E "error:|warning:|BUILD (SUCCEEDED|FAILED)|\*\* "
 
       - name: Package unsigned IPA
         run: |

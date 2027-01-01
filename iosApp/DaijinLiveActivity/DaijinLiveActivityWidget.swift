@@ -17,7 +17,7 @@ struct DaijinLiveActivityWidget: Widget {
                 .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
             let pct = Int((context.state.progress * 100).rounded())
-            DynamicIsland {
+            return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     Image(systemName: "waveform.circle.fill")
                         .font(.title2)
