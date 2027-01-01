@@ -33,7 +33,7 @@ final class DaijinAutoExportBridge: NSObject, DaijinIosAutoExportBridge, UIDocum
                 picked = ok
                 sem.signal()
             }
-            host.presentViewController(picker, animated: true, completion: nil)
+            host.present(picker, animated: true, completion: nil)
         }
         _ = sem.wait(timeout: .now() + 300)
         DispatchQueue.main.async { if self.pickerDelegate === delegate { self.pickerDelegate = nil } }
