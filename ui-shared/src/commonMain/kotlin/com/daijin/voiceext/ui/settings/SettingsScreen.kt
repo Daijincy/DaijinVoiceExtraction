@@ -2,21 +2,26 @@ package com.daijin.voiceext.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -24,26 +29,35 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.daijin.voiceext.core.ui.EntryIconTile
+import com.daijin.voiceext.core.ui.AppHaptics
 import com.daijin.voiceext.core.ui.EntryRow
+import com.daijin.voiceext.core.ui.GroupDivider
+import com.daijin.voiceext.core.ui.L
 import com.daijin.voiceext.core.ui.LargeTitle
 import com.daijin.voiceext.core.ui.OptionChip
 import com.daijin.voiceext.core.ui.SectionTitle
 import com.daijin.voiceext.core.ui.SettingsGroupCard
 import com.daijin.voiceext.core.ui.SwitchRow
+import com.daijin.voiceext.core.ui.fmtBytes
 import com.daijin.voiceext.data.AppSettings
+import com.daijin.voiceext.platform.HapticNotify
+import com.daijin.voiceext.platform.PlatformInfo
 import com.haooz.chedule.i18n.AppLanguage
 import com.haooz.chedule.ui.utils.AppMaterialSettings
-import com.daijin.voiceext.platform.PlatformInfo
 import com.haooz.chedule.ui.utils.isIosPlatform
+import kotlinx.coroutines.delay
 
 @Composable
 fun SettingsScreen(
@@ -52,20 +66,25 @@ fun SettingsScreen(
     onTheme: (Int) -> Unit,
     onHaptic: (Boolean) -> Unit,
     onAutoVerify: (Boolean) -> Unit = {},
-    onGlass: (Boolean) -> Unit = {},
     onThreads: (Int) -> Unit,
     onOverlap: (Int) -> Unit,
     onLanguage: (String) -> Unit = {},
     onMaterial: (String) -> Unit = {},
     onClearCache: () -> Unit,
+    onEstimateCache: suspend () -> Long = { 0L },
     onClearCrashLog: () -> Unit,
-    modifier: Modifier = Modifier,
     onBack: () -> Unit = {},
+    modifier: Modifier = Modifier,
 ) {
     var showCrashDialog by remember { mutableStateOf(false) }
+    var cacheBytes by remember { mutableLongStateOf(0L) }
+    var estimateTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(estimateTick) {
+        cacheBytes = runCatching { onEstimateCache() }.getOrDefault(0L)
+    }
     val versionName = remember { PlatformInfo.appVersionName().ifEmpty { "0.8.1" } }
     val langOptions = listOf(
-        "SYSTEM" to "跟随系统",
+        "SYSTEM" to L("跟随系统", "跟隨系統", "システムに従う", "System"),
         "ZH" to "简体中文",
         "ZH_TW" to "繁體中文",
         "JA" to "日本語",
@@ -75,69 +94,96 @@ fun SettingsScreen(
     val materialEntries = AppMaterialSettings.entries
     val materialSelectable = AppMaterialSettings.isMaterialSelectable()
     val materialSelected = materialEntries.indexOfFirst { it.first == AppMaterialSettings.level }.coerceAtLeast(0)
+    val listState = rememberLazyListState()
+
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        item {
+        item(key = "header") {
             // 页内返回键：设置是覆盖层，必须有明确的退出入口
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 4.dp, end = 20.dp, top = 12.dp, bottom = 4.dp),
+                    .padding(start = 4.dp, end = 20.dp, top = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onBack) {
+                IconButton(
+                    onClick = {
+                        AppHaptics.impact()
+                        onBack()
+                    },
+                    modifier = Modifier.size(44.dp),
+                ) {
                     Icon(
-                        Icons.Outlined.ArrowBack,
-                        contentDescription = "返回",
+                        Icons.AutoMirrored.Outlined.ArrowBack,
+                        contentDescription = L("返回", "返回", "戻る", "Back"),
                         tint = MaterialTheme.colorScheme.onBackground,
                     )
                 }
-                Text(
-                    text = "设置",
-                    fontSize = 28.sp,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.padding(start = 4.dp),
-                )
+                Column(Modifier.padding(start = 4.dp)) {
+                    Text(
+                        text = L("设置", "設定", "設定", "Settings"),
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    Text(
+                        text = L("外观 · 引擎 · 存储 · 关于", "外觀 · 引擎 · 儲存 · 關於", "外観 · エンジン · ストレージ · 情報", "Appearance · Engine · Storage · About"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
             }
         }
 
         // ── 外观 ──
-        item { SectionTitle("外观") }
+        item { SectionTitle(L("外观", "外觀", "外観", "Appearance")) }
         item {
             SettingsGroupCard(Modifier.padding(horizontal = 16.dp)) {
                 SwitchRow(
-                    title = "自动校验模型",
-                    summary = "下载或导入权重后立即检查文件完整性",
+                    title = L("自动校验模型", "自動驗證模型", "モデルの自動検証", "Auto-verify models"),
+                    summary = L("启动时检查权重文件完整性（SHA256）", "啟動時檢查權重檔案完整性（SHA256）", "起動時に重みファイルの整合性（SHA256）を確認", "Check weight integrity (SHA256) on launch"),
                     checked = settings.autoVerify,
                     onCheckedChange = onAutoVerify,
                 )
+                GroupDivider()
                 SwitchRow(
-                    title = "触感反馈",
-                    summary = "点击与完成任务时的轻震动",
+                    title = L("触感反馈", "觸感回饋", "触覚フィードバック", "Haptics"),
+                    summary = L("点击与完成任务时的轻震动", "點擊與完成任務時的輕震動", "タップや完了時の軽い振動", "Light vibration on tap and completion"),
                     checked = settings.haptic,
                     onCheckedChange = onHaptic,
                 )
+                GroupDivider()
                 ChipGroup(
-                    title = "主题模式",
-                    labels = listOf("跟随系统", "浅色", "深色"),
+                    title = L("主题模式", "主題模式", "テーマ", "Theme"),
+                    labels = listOf(
+                        L("跟随系统", "跟隨系統", "システム", "System"),
+                        L("浅色", "淺色", "ライト", "Light"),
+                        L("深色", "深色", "ダーク", "Dark"),
+                    ),
                     selected = settings.themeMode,
                     onSelect = onTheme,
                 )
+                GroupDivider()
                 ChipGroup(
-                    title = "语言",
-                    summary = "切换后立即生效，无需重启",
+                    title = L("语言", "語言", "言語", "Language"),
+                    summary = L("切换后立即生效，无需重启", "切換後立即生效，無需重啟", "変更は即時反映、再起動不要", "Applies immediately, no restart needed"),
                     labels = langOptions.map { it.second },
                     selected = langSelected,
                     onSelect = { onLanguage(langOptions[it].first) },
                 )
+                GroupDivider()
                 ChipGroup(
-                    title = "材质",
-                    summary = if (materialSelectable) "底栏与卡片的玻璃材质档位"
-                    else "本机不支持玻璃渲染，已按无材质处理",
+                    title = L("材质", "材質", "マテリアル", "Material"),
+                    summary = if (materialSelectable) {
+                        L("底栏与卡片的玻璃材质档位", "底欄與卡片的玻璃材質檔位", "タブバーとカードのガラス質感", "Glass level for tab bar and cards")
+                    } else {
+                        L("本机不支持玻璃渲染，已按无材质处理", "本機不支援玻璃渲染，已按無材質處理", "この端末はガラス描画非対応のためマテリアルなし", "Glass rendering unsupported on this device; using plain surface")
+                    },
                     labels = materialEntries.map { it.second },
                     selected = materialSelected,
                     onSelect = { if (materialSelectable) onMaterial(materialEntries[it].first) },
@@ -146,18 +192,23 @@ fun SettingsScreen(
         }
 
         // ── 分离引擎 ──
-        item { SectionTitle("分离引擎") }
+        item { SectionTitle(L("分离引擎", "分離引擎", "分離エンジン", "Separation engine")) }
         item {
             SettingsGroupCard(Modifier.padding(horizontal = 16.dp)) {
                 if (isIosPlatform) {
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                         Text(
-                            text = "推理由 Core ML 调度",
+                            text = L("推理由 Core ML 调度", "推理由 Core ML 排程", "推論は Core ML が担当", "Inference handled by Core ML"),
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = "iOS 版使用原生 Core ML 权重（FP16），由系统在 CPU / GPU / 神经网络引擎之间动态调度，无需手动调线程与块重叠。",
+                            text = L(
+                                "iOS 版使用原生 Core ML 权重（FP16），由系统在 CPU / GPU / 神经网络引擎之间动态调度，无需手动调线程与块重叠。",
+                                "iOS 版使用原生 Core ML 權重（FP16），由系統在 CPU / GPU / 神經網路引擎之間動態排程，無需手動調執行緒與區塊重疊。",
+                                "iOS 版は Core ML 重み（FP16）を使用し、CPU / GPU / Neural Engine を自動で使い分けます。スレッド数やオーバーラップの手動設定は不要です。",
+                                "iOS uses native Core ML weights (FP16); the system schedules CPU / GPU / Neural Engine automatically, so threads and overlap are not tuned manually.",
+                            ),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 4.dp),
@@ -165,28 +216,39 @@ fun SettingsScreen(
                     }
                 } else {
                     ChipGroup(
-                        title = "推理线程",
-                        summary = "自动按 CPU 规模取 2~4 线程；旗舰可手动 4",
-                        labels = listOf("自动", "2 线程", "3 线程", "4 线程"),
+                        title = L("推理线程", "推理執行緒", "推論スレッド", "Inference threads"),
+                        summary = L("自动按 CPU 规模取 2~4 线程；旗舰可手动 4", "自動依 CPU 規模取 2~4 執行緒；旗艦可手動 4", "CPU 規模に応じて 2〜4 を自動選択。上位機は手動 4 も可", "Auto picks 2–4 by CPU size; flagship can set 4"),
+                        labels = listOf(
+                            L("自动", "自動", "自動", "Auto"),
+                            L("2 线程", "2 執行緒", "2 スレッド", "2 threads"),
+                            L("3 线程", "3 執行緒", "3 スレッド", "3 threads"),
+                            L("4 线程", "4 執行緒", "4 スレッド", "4 threads"),
+                        ),
                         selected = if (settings.threads <= 0) 0 else settings.threads - 1,
                         onSelect = { onThreads(if (it == 0) 0 else it + 1) },
                     )
+                    GroupDivider()
                     ChipGroup(
-                        title = "块间重叠",
-                        summary = "紧凑最快且接缝无损，宽松更保守",
-                        labels = listOf("紧凑", "均衡", "宽松"),
+                        title = L("块间重叠", "區塊重疊", "オーバーラップ", "Chunk overlap"),
+                        summary = L("紧凑最快且接缝无损，宽松更保守", "緊湊最快且接縫無損，寬鬆更保守", "コンパクトは最速・継ぎ目なし、ゆるいほど保守的", "Compact is fastest with seamless joins; relaxed is safer"),
+                        labels = listOf(
+                            L("紧凑", "緊湊", "コンパクト", "Compact"),
+                            L("均衡", "均衡", "バランス", "Balanced"),
+                            L("宽松", "寬鬆", "ゆるい", "Relaxed"),
+                        ),
                         selected = settings.overlapLevel,
                         onSelect = onOverlap,
                     )
+                    GroupDivider()
                 }
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                     Text(
-                        text = "导出格式",
+                        text = L("导出格式", "匯出格式", "書き出し形式", "Export format"),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = "当前版本输出 WAV · 44.1kHz · 16bit 立体声",
+                        text = L("当前版本输出 WAV · 44.1kHz · 16bit 立体声", "目前版本輸出 WAV · 44.1kHz · 16bit 立體聲", "現行版は WAV · 44.1kHz · 16bit ステレオで出力", "This version outputs WAV · 44.1 kHz · 16-bit stereo"),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 4.dp),
@@ -196,80 +258,119 @@ fun SettingsScreen(
         }
 
         // ── 存储 ──
-        item { SectionTitle("存储") }
+        item { SectionTitle(L("存储", "儲存", "ストレージ", "Storage")) }
         item {
             SettingsGroupCard(Modifier.padding(horizontal = 16.dp)) {
                 EntryRow(
-                    title = "清理分轨缓存",
-                    summary = "删除已完成任务的临时分轨文件",
+                    title = L("清理分轨缓存", "清理分軌快取", "ステムキャッシュを削除", "Clear stem cache"),
+                    summary = if (cacheBytes > 0L) {
+                        L("约 ${fmtBytes(cacheBytes)} 可清理的临时分轨与导入副本", "約 ${fmtBytes(cacheBytes)} 可清理的暫存分軌與匯入副本", "約 ${fmtBytes(cacheBytes)} の一時ステム・読み込みコピーを削除可能", "About ${fmtBytes(cacheBytes)} of temporary stems and imported copies")
+                    } else {
+                        L("当前没有可清理的缓存", "目前沒有可清理的快取", "削除できるキャッシュはありません", "No cache to clear")
+                    },
                     icon = {
                         Icon(
                             Icons.Outlined.CleaningServices,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(20.dp),
                         )
                     },
                     accent = MaterialTheme.colorScheme.secondary,
-                    onClick = onClearCache,
+                    onClick = {
+                        onClearCache()
+                        estimateTick++
+                    },
                 )
+                GroupDivider()
                 EntryRow(
-                    title = "崩溃日志",
-                    summary = if (crashLog != null) "有上次闪退记录，点击查看" else "暂无崩溃记录",
+                    title = L("崩溃日志", "崩潰日誌", "クラッシュログ", "Crash log"),
+                    summary = if (crashLog != null) {
+                        L("有上次闪退记录，点击查看", "有上次閃退記錄，點擊檢視", "前回のクラッシュ記録があります（タップで表示）", "Last crash recorded; tap to view")
+                    } else {
+                        L("暂无崩溃记录", "暫無崩潰記錄", "クラッシュ記録はありません", "No crash recorded")
+                    },
                     icon = {
                         Icon(
                             Icons.Outlined.BugReport,
                             contentDescription = null,
                             tint = if (crashLog != null) MaterialTheme.colorScheme.error
                             else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
                         )
                     },
                     accent = if (crashLog != null) MaterialTheme.colorScheme.error
                     else MaterialTheme.colorScheme.onSurfaceVariant,
                     onClick = { if (crashLog != null) showCrashDialog = true },
                 )
+                GroupDivider()
+                EntryRow(
+                    title = L("系统设置", "系統設定", "システム設定", "System settings"),
+                    summary = L("通知、存储与权限等应用级选项", "通知、儲存與權限等應用層級選項", "通知・ストレージ・権限などのアプリ設定", "Notifications, storage, permissions, and more"),
+                    icon = {
+                        Icon(
+                            Icons.Outlined.Settings,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                    accent = MaterialTheme.colorScheme.primary,
+                    endText = "↗",
+                    onClick = { PlatformInfo.openAppSettings() },
+                )
             }
         }
 
         // ── 关于 ──
-        item { SectionTitle("关于") }
+        item { SectionTitle(L("关于", "關於", "このアプリについて", "About")) }
         item {
             SettingsGroupCard(Modifier.padding(horizontal = 16.dp)) {
                 EntryRow(
-                    title = "Daijin 人声分离",
-                    summary = if (isIosPlatform) "本地离线人声分离 · Core ML" else "本地离线人声分离 · ONNX Runtime",
+                    title = L("Daijin 人声分离", "Daijin 人聲分離", "Daijin ボーカル分離", "Daijin Vocal Separator"),
+                    summary = if (isIosPlatform) {
+                        L("本地离线人声分离 · Core ML", "本機離線人聲分離 · Core ML", "オフライン分離 · Core ML", "Offline separation · Core ML")
+                    } else {
+                        L("本地离线人声分离 · ONNX Runtime", "本機離線人聲分離 · ONNX Runtime", "オフライン分離 · ONNX Runtime", "Offline separation · ONNX Runtime")
+                    },
                     endText = versionName,
                     icon = {
                         Icon(
                             Icons.Outlined.Info,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.size(20.dp),
                         )
                     },
                     accent = MaterialTheme.colorScheme.tertiary,
                 )
+                GroupDivider()
                 EntryRow(
-                    title = "GitHub 源站",
-                    summary = "源码、Release 与问题反馈",
+                    title = L("GitHub 源站", "GitHub 來源", "GitHub リポジトリ", "GitHub repository"),
+                    summary = L("源码、Release 与问题反馈", "原始碼、Release 與問題回報", "ソース・Release・不具合報告", "Source, releases, and issues"),
                     endText = "↗",
                     icon = {
                         Icon(
                             Icons.Outlined.Code,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
                         )
                     },
                     accent = MaterialTheme.colorScheme.primary,
                     onClick = { PlatformInfo.openUrl("https://github.com/Daijincy/DaijinVoiceExtraction") },
                 )
+                GroupDivider()
                 EntryRow(
-                    title = "官网",
-                    summary = "功能介绍与安装指南",
+                    title = L("官网", "官網", "公式サイト", "Website"),
+                    summary = L("功能介绍与安装指南", "功能介紹與安裝指南", "機能紹介とインストール手順", "Features and install guide"),
                     endText = "↗",
                     icon = {
                         Icon(
                             Icons.Outlined.OpenInNew,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(20.dp),
                         )
                     },
                     accent = MaterialTheme.colorScheme.secondary,
@@ -282,7 +383,7 @@ fun SettingsScreen(
     if (showCrashDialog && crashLog != null) {
         AlertDialog(
             onDismissRequest = { showCrashDialog = false },
-            title = { Text("上次崩溃日志") },
+            title = { Text(L("上次崩溃日志", "上次崩潰日誌", "前回のクラッシュログ", "Last crash log")) },
             text = {
                 Column(
                     Modifier
@@ -299,20 +400,21 @@ fun SettingsScreen(
             confirmButton = {
                 TextButton(onClick = {
                     PlatformInfo.copyToClipboard(crashLog)
+                    AppHaptics.notify(HapticNotify.SUCCESS)
                     showCrashDialog = false
-                }) { Text("复制") }
+                }) { Text(L("复制", "複製", "コピー", "Copy")) }
             },
             dismissButton = {
                 TextButton(onClick = {
                     onClearCrashLog()
                     showCrashDialog = false
-                }) { Text("清除") }
+                }) { Text(L("清除", "清除", "消去", "Clear")) }
             },
         )
     }
 }
 
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ChipGroup(
     title: String,
@@ -335,7 +437,7 @@ private fun ChipGroup(
                 modifier = Modifier.padding(top = 2.dp),
             )
         }
-        androidx.compose.foundation.layout.FlowRow(
+        FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.padding(top = 10.dp),

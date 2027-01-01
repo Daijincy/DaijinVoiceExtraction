@@ -7,7 +7,10 @@ import com.daijin.voiceext.core.model.SeparationJob
 import com.daijin.voiceext.core.model.StemKeys
 import com.daijin.voiceext.core.model.StemResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+
 
 
 // ── Kotlin ↔ Swift 桥（Swift 侧实现 DaijinIosNativeEngine 并注册到 DaijinIosNative.engine）──────────
@@ -47,13 +50,37 @@ class DaijinProbeOutcome(
 /** Swift 侧实现：内部用 aduoer-uvr 的 SourceSeparator（Core ML）做 MDX 推理并套用 1.021 补偿。 */
 interface DaijinIosNativeEngine {
     fun separateMdx(request: DaijinMdxRequest, listener: DaijinMdxListener): DaijinMdxOutcome
+    /** 取消指定任务：取消 Swift Task（SourceSeparator 在分块边界 checkCancellation 抛错），并尽快唤醒阻塞调用。 */
+    fun cancel(jobId: String)
     fun probeModel(modelPath: String, modelId: String): DaijinProbeOutcome
     fun audioDuration(path: String): Double
+    /** 清掉编译产物缓存（移除/重新下载模型时调用）。 */
+    fun clearCompiledModels()
 }
 
-/** Swift 在 @main init 里注入：`DaijinIosNative.shared.engine = DaijinEngineBridge()`。 */
+/** Swift 侧触感桥（UIImpactFeedbackGenerator / UINotificationFeedbackGenerator）。 */
+interface DaijinIosHaptics {
+    fun impact(kind: String)
+    fun notify(kind: String)
+    fun selection()
+}
+
+/** 下载进度监听（Swift URLSession 回调）。 */
+interface DaijinDownloadListener {
+    fun onProgress(bytes: Long, total: Long)
+}
+
+/** Swift 侧流式下载桥：阻塞直到下载结束；返回空串表示成功，否则为错误文案。 */
+interface DaijinIosDownloader {
+    fun download(url: String, destPath: String, listener: DaijinDownloadListener): String
+    fun cancel()
+}
+
+/** Swift 在 @main init 里注入：`DaijinIosNative.shared.engine = DaijinEngineBridge()` 等。 */
 object DaijinIosNative {
     var engine: DaijinIosNativeEngine? = null
+    var haptics: DaijinIosHaptics? = null
+    var downloader: DaijinIosDownloader? = null
 }
 
 // ── SeparationEngine 的 iOS 实现（Core ML 原生推理，仅 MDX 两轨）────────────────────────────────
@@ -63,9 +90,17 @@ class IosMdxEngine(
     private val config: EngineConfig,
 ) : SeparationEngine {
 
+    @Volatile
+    private var activeJobId: String? = null
+
     override suspend fun prepare(model: ModelSpec) {
         check(PlatformFs.exists(modelDir)) { "模型权重不存在，请先在模型库下载" }
         check(DaijinIosNative.engine != null) { "iOS 推理桥未注册（Swift 侧未注入 DaijinEngineBridge）" }
+    }
+
+    override fun cancel() {
+        val id = activeJobId ?: return
+        runCatching { DaijinIosNative.engine?.cancel(id) }
     }
 
     override suspend fun split(
@@ -73,9 +108,10 @@ class IosMdxEngine(
         outputDir: String,
         onProgress: (progress: Float, stage: String) -> Unit,
         onStats: (chunkDone: Int, chunkTotal: Int, etaSec: Float) -> Unit,
-    ): SplitResult = withContext(Dispatchers.Default) {
+    ): SplitResult = withContext(Dispatchers.IO) {
         val engine = DaijinIosNative.engine ?: error("iOS 推理桥未注册")
-        onProgress(0.02f, "解码音频")
+        activeJobId = job.id
+        onProgress(0.02f, "准备音频")
         PlatformFs.mkdirs(outputDir)
         val request = DaijinMdxRequest(
             inputPath = job.audio.path,
@@ -86,16 +122,32 @@ class IosMdxEngine(
             trimEndSec = job.audio.trimEndSec,
             threads = config.threads,
         )
+        val startedAt = PlatformClock.elapsedRealtimeMs()
         val outcome = engine.separateMdx(
             request,
             object : DaijinMdxListener {
                 override fun onProgress(progress: Float, stage: String) {
-                    val mapped = 0.05f + 0.92f * progress.coerceIn(0f, 1f)
+                    val p = progress.coerceIn(0f, 1f)
+                    val mapped = 0.05f + 0.92f * p
                     onProgress(mapped, stage.ifBlank { "Core ML 推理" })
+                    // ETA 估算：按已耗时与进度比例外推；chunkTotal 传 0 表示「连续进度模式」
+                    val elapsed = (PlatformClock.elapsedRealtimeMs() - startedAt) / 1000f
+                    if (p > 0.02f && elapsed > 0.5f) {
+                        val eta = (elapsed * (1f - p) / p).coerceAtLeast(0f)
+                        onStats(0, 0, eta)
+                    }
                 }
             },
         )
-        if (!outcome.ok) error(outcome.error.ifBlank { "Core ML 分离失败" })
+        // bridge.cancel() 后 Swift 侧抛 CancellationError 并快速返回；这里把协程取消状态抛出，避免误装成 FAILED
+        currentCoroutineContext().ensureActive()
+        if (!outcome.ok) {
+            val msg = outcome.error.ifBlank { "Core ML 分离失败" }
+            if (msg.contains("取消") || msg.contains("cancel", ignoreCase = true)) {
+                throw kotlinx.coroutines.CancellationException("已取消")
+            }
+            error(msg)
+        }
         onProgress(0.98f, "写出分轨")
         val stems = buildList {
             if (outcome.vocalsPath.isNotEmpty()) {
@@ -110,7 +162,9 @@ class IosMdxEngine(
         SplitResult(stems)
     }
 
-    override fun close() {}
+    override fun close() {
+        activeJobId = null
+    }
 }
 
 actual fun createSeparationEngine(
@@ -123,7 +177,7 @@ actual fun createSeparationEngine(
 }
 
 actual suspend fun runModelProbe(model: ModelSpec, modelFile: String): ModelProbeResult =
-    withContext(Dispatchers.Default) {
+    withContext(Dispatchers.IO) {
         if (!PlatformFs.exists(modelFile)) {
             return@withContext ModelProbeResult(false, "权重文件不存在")
         }

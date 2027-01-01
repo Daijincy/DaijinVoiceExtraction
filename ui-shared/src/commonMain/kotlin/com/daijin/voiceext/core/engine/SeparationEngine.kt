@@ -34,6 +34,9 @@ interface SeparationEngine : AutoCloseable {
 
     override fun close()
 
+    /** 请求中止正在进行的推理（可在任意线程调用；Android 默认不支持，iOS 会取消 Swift 推理 Task）。 */
+    fun cancel() {}
+
     companion object {
         /** 自动线程数：逻辑核的一半，夹在 2~4（避免小核拖慢 XNNPACK）。 */
         fun autoThreads(): Int =

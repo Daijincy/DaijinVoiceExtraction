@@ -5,35 +5,64 @@ import CoreML
 import NexioShared
 
 /// Kotlin `DaijinIosNativeEngine` 的 Swift 实现：
-///  1. 可选裁剪（trimStart/trimEnd）→ `SourceSeparator`（aduoer-uvr，原生 Core ML 跑 UVR-MDX-NET Inst HQ 3）
-///  2. UVR 导出约定的 1.021 补偿：伴奏 ×1.021，人声 = 原混音 − 伴奏（aduoer 本身不做补偿）
+///  1. 可选裁剪（trimStart/trimEnd，分块读写不整段入内存）→ `SourceSeparator`（aduoer-uvr，原生 Core ML 跑 UVR-MDX-NET Inst HQ 3）
+///  2. 采样率/声道归一（混音重采样到模型输出格式，避免 48k/mono 输入相减错位）→ UVR 导出约定的 1.021 补偿
 ///  3. 写成 16-bit PCM WAV：`<outputDir>/<jobId>_vocals.wav` / `<jobId>_instrumental.wav`
-///  4. 模型单测（probeModel）与音频时长（audioDuration）
+///  4. 支持取消（`cancel(jobId:)` → 取消 Swift Task，SourceSeparator 在分块边界 checkCancellation 抛错）
+///  5. 模型单测（probeModel）、编译产物缓存失效（clearCompiledModels）与音频时长（audioDuration）
 final class DaijinEngineBridge: NSObject, DaijinIosNativeEngine {
 
     private let compensate: Float = 1.021
+    private let taskLock = NSLock()
+    private var tasks: [String: Task<Void, Never>] = [:]
+    private let compileLock = NSLock()
 
     // MARK: - DaijinIosNativeEngine
 
     func separateMdx(request: DaijinMdxRequest, listener: DaijinMdxListener) -> DaijinMdxOutcome {
-        // Kotlin 侧在 Dispatchers.Default 上同步调用本方法；这里用信号量等 Swift Concurrency 的异步任务。
         let semaphore = DispatchSemaphore(value: 0)
         let box = OutcomeBox()
-        Task.detached(priority: .userInitiated) {
+        let jobId = request.jobId
+        let task = Task.detached(priority: .userInitiated) {
+            let outcome: DaijinMdxOutcome
             do {
-                box.outcome = try await self.run(request: request, listener: listener)
+                outcome = try await self.run(request: request, listener: listener)
+            } catch is CancellationError {
+                outcome = DaijinMdxOutcome(ok: false, vocalsPath: "", instrumentalPath: "", error: "已取消")
             } catch {
-                box.outcome = DaijinMdxOutcome(
+                outcome = DaijinMdxOutcome(
                     ok: false,
                     vocalsPath: "",
                     instrumentalPath: "",
                     error: Self.describe(error)
                 )
             }
+            box.outcome = outcome
             semaphore.signal()
         }
+        taskLock.lock()
+        tasks[jobId] = task
+        taskLock.unlock()
         semaphore.wait()
+        taskLock.lock()
+        tasks.removeValue(forKey: jobId)
+        taskLock.unlock()
         return box.outcome ?? DaijinMdxOutcome(ok: false, vocalsPath: "", instrumentalPath: "", error: "推理未返回结果")
+    }
+
+    func cancel(jobId: String) {
+        taskLock.lock()
+        let task = tasks[jobId]
+        taskLock.unlock()
+        task?.cancel()
+    }
+
+    func clearCompiledModels() {
+        compileLock.lock()
+        defer { compileLock.unlock() }
+        if let cache = try? compiledCacheDir() {
+            try? FileManager.default.removeItem(at: cache)
+        }
     }
 
     func probeModel(modelPath: String, modelId: String) -> DaijinProbeOutcome {
@@ -41,23 +70,27 @@ final class DaijinEngineBridge: NSObject, DaijinIosNativeEngine {
         do {
             let pkgURL = URL(fileURLWithPath: modelPath, isDirectory: true)
             let compiled = try compiledModelURL(pkgURL: pkgURL)
+            let loadStart = ProcessInfo.processInfo.systemUptime
             let config = MLModelConfiguration()
             config.computeUnits = .all
             let model = try MLModel(contentsOf: compiled, configuration: config)
+            let loadMs = Int64((ProcessInfo.processInfo.systemUptime - loadStart) * 1000)
             let conf = ModelConfiguration.instHQ3
             let inputConstraint = model.modelDescription.inputDescriptionsByName[conf.inputName]?.multiArrayConstraint
             let outputConstraint = model.modelDescription.outputDescriptionsByName[conf.outputName]?.multiArrayConstraint
             let inputShape = (inputConstraint?.shape ?? []).map { $0.intValue }.map(String.init).joined(separator: "×")
             let outputShape = (outputConstraint?.shape ?? []).map { $0.intValue }.map(String.init).joined(separator: "×")
-            var message = "Core ML 模型已加载"
+            var message = "Core ML 模型已加载（加载 \(loadMs)ms）"
             if let shape = inputConstraint?.shape {
                 // dummy 推理：全零频谱输入，验证计算图可执行
+                let inferStart = ProcessInfo.processInfo.systemUptime
                 let zeros = try MLMultiArray(shape: shape, dataType: .float32)
                 let provider = try MLDictionaryFeatureProvider(dictionary: [
                     conf.inputName: MLFeatureValue(multiArray: zeros),
                 ])
                 _ = try model.prediction(from: provider)
-                message = "Core ML 模型已加载并完成 dummy 推理"
+                let inferMs = Int64((ProcessInfo.processInfo.systemUptime - inferStart) * 1000)
+                message = "Core ML 模型已加载（加载 \(loadMs)ms）并完成 dummy 推理（\(inferMs)ms）"
             }
             let elapsed = Int64((ProcessInfo.processInfo.systemUptime - started) * 1000)
             return DaijinProbeOutcome(
@@ -80,20 +113,25 @@ final class DaijinEngineBridge: NSObject, DaijinIosNativeEngine {
 
     func audioDuration(path: String) -> Double {
         let url = URL(fileURLWithPath: path)
+        // AVAudioPlayer 支持 mp3/m4a/wav/flac/mp4 音轨且 API 未废弃
+        if let player = try? AVAudioPlayer(contentsOf: url) {
+            let d = player.duration
+            if d.isFinite && d > 0 { return d }
+        }
         if let file = try? AVAudioFile(forReading: url) {
             let rate = file.processingFormat.sampleRate
             if rate > 0 {
-                return Double(file.length) / rate
+                let d = Double(file.length) / rate
+                if d > 0 { return d }
             }
         }
-        let asset = AVURLAsset(url: url)
-        let seconds = CMTimeGetSeconds(asset.duration)
-        return seconds.isFinite && seconds > 0 ? seconds : 0
+        return 0
     }
 
     // MARK: - 分离主流程
 
     private func run(request: DaijinMdxRequest, listener: DaijinMdxListener) async throws -> DaijinMdxOutcome {
+        try Task.checkCancellation()
         let fm = FileManager.default
         let outputDir = URL(fileURLWithPath: request.outputDir, isDirectory: true)
         try fm.createDirectory(at: outputDir, withIntermediateDirectories: true)
@@ -119,6 +157,7 @@ final class DaijinEngineBridge: NSObject, DaijinIosNativeEngine {
             workDir: workDir
         )
 
+        try Task.checkCancellation()
         listener.onProgress(progress: 0.05, stage: "加载 Core ML 模型")
         let compiled = try compiledModelURL(pkgURL: modelDir)
         let separator = SourceSeparator()
@@ -133,12 +172,15 @@ final class DaijinEngineBridge: NSObject, DaijinIosNativeEngine {
             }
         )
 
-        listener.onProgress(progress: 0.92, stage: "1.021 补偿与混音相减")
+        try Task.checkCancellation()
+        listener.onProgress(progress: 0.92, stage: "归一混音格式")
         let (vocalsURL, instURL) = try compensateAndWrite(
             mixURL: mixURL,
             separated: separated,
             outputDir: outputDir,
-            jobId: request.jobId
+            jobId: request.jobId,
+            workDir: workDir,
+            listener: listener
         )
         listener.onProgress(progress: 1.0, stage: "完成")
         return DaijinMdxOutcome(
@@ -149,14 +191,26 @@ final class DaijinEngineBridge: NSObject, DaijinIosNativeEngine {
         )
     }
 
-    /// 编译 .mlpackage 到 Caches 下并缓存（编译一次可复用；权重 SHA 校验在下载阶段已完成）。
-    private func compiledModelURL(pkgURL: URL) throws -> URL {
+    private func compiledCacheDir() throws -> URL {
         let fm = FileManager.default
-        let cacheDir = try fm.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        return try fm.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
             .appendingPathComponent("daijin_compiled_models", isDirectory: true)
+    }
+
+    /// 编译缓存键 = 包名 + Manifest.json 大小/时间戳（权重更新后自动失效；下载/移除时也会主动清空）。
+    private func compiledModelURL(pkgURL: URL) throws -> URL {
+        compileLock.lock()
+        defer { compileLock.unlock() }
+        let fm = FileManager.default
+        let cacheDir = try compiledCacheDir()
         try fm.createDirectory(at: cacheDir, withIntermediateDirectories: true)
         let name = pkgURL.deletingPathExtension().lastPathComponent
-        let target = cacheDir.appendingPathComponent("\(name).mlmodelc", isDirectory: true)
+        let manifest = pkgURL.appendingPathComponent("Manifest.json")
+        let attrs = (try? fm.attributesOfItem(atPath: manifest.path)) ?? [:]
+        let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
+        let mtime = (attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        let sig = String(format: "%@-%lld-%lld", name, size, Int64(mtime))
+        let target = cacheDir.appendingPathComponent("\(sig).mlmodelc", isDirectory: true)
         if fm.fileExists(atPath: target.path) {
             return target
         }
@@ -165,10 +219,19 @@ final class DaijinEngineBridge: NSObject, DaijinIosNativeEngine {
             try? fm.removeItem(at: target)
         }
         try fm.moveItem(at: compiled, to: target)
+        // 顺手清掉同名的旧签名缓存
+        if let entries = try? fm.contentsOfDirectory(at: cacheDir, includingPropertiesForKeys: nil) {
+            for entry in entries where entry.lastPathComponent.hasSuffix(".mlmodelc") &&
+                entry.lastPathComponent != target.lastPathComponent &&
+                entry.lastPathComponent.hasPrefix("\(name)-") {
+                try? fm.removeItem(at: entry)
+            }
+        }
         return target
     }
 
-    /// 裁剪到 [trimStart, trimEnd]（秒）；不裁剪时直接返回原文件。输出 Float32 压缩 wav，仅作临时输入。
+    /// 裁剪到 [trimStart, trimEnd]（秒）；不裁剪时直接返回原文件。
+    /// 分块读写（65536 帧/块），长音频不会整段读进内存。
     private func trimmedInput(input: URL, trimStart: Double, trimEnd: Double, workDir: URL) throws -> URL {
         let src = try AVAudioFile(forReading: input, commonFormat: .pcmFormatFloat32, interleaved: false)
         let rate = src.processingFormat.sampleRate
@@ -181,13 +244,9 @@ final class DaijinEngineBridge: NSObject, DaijinIosNativeEngine {
         }
         let startFrame = AVAudioFramePosition((start * rate).rounded())
         let endFrame = min(src.length, AVAudioFramePosition((end * rate).rounded()))
-        let count = AVAudioFrameCount(max(0, endFrame - startFrame))
-        guard count > 0 else { throw BridgeError("裁剪区间为空") }
+        var remaining = endFrame - startFrame
+        guard remaining > 0 else { throw BridgeError("裁剪区间为空") }
         src.framePosition = startFrame
-        guard let buffer = AVAudioPCMBuffer(pcmFormat: src.processingFormat, frameCapacity: count) else {
-            throw BridgeError("无法分配裁剪缓冲")
-        }
-        try src.read(into: buffer, frameCount: count)
         let out = workDir.appendingPathComponent("trimmed.wav")
         let dst = try AVAudioFile(
             forWriting: out,
@@ -195,26 +254,102 @@ final class DaijinEngineBridge: NSObject, DaijinIosNativeEngine {
             commonFormat: .pcmFormatFloat32,
             interleaved: false
         )
-        try dst.write(from: buffer)
+        let chunk: AVAudioFrameCount = 65536
+        while remaining > 0 {
+            try Task.checkCancellation()
+            let n = AVAudioFrameCount(min(AVAudioFramePosition(chunk), remaining))
+            guard let buffer = AVAudioPCMBuffer(pcmFormat: src.processingFormat, frameCapacity: n) else {
+                throw BridgeError("无法分配裁剪缓冲")
+            }
+            try src.read(into: buffer, frameCount: n)
+            let got = buffer.frameLength
+            guard got > 0 else { break }
+            try dst.write(from: buffer)
+            remaining -= AVAudioFramePosition(got)
+        }
+        return out
+    }
+
+    /// 把混音归一成与模型输出一致的格式（采样率/声道）；已一致时原样返回。
+    private func normalizedMix(input: URL, target: AVAudioFormat, workDir: URL) throws -> URL {
+        let src = try AVAudioFile(forReading: input, commonFormat: .pcmFormatFloat32, interleaved: false)
+        let sf = src.processingFormat
+        if abs(sf.sampleRate - target.sampleRate) < 0.5 && sf.channelCount == target.channelCount {
+            return input
+        }
+        guard let converter = AVAudioConverter(from: sf, to: target) else {
+            throw BridgeError("无法创建混音格式转换器（\(sf.sampleRate)Hz/\(sf.channelCount)ch → \(target.sampleRate)Hz/\(target.channelCount)ch）")
+        }
+        let out = workDir.appendingPathComponent("mix_normalized.wav")
+        let dst = try AVAudioFile(
+            forWriting: out,
+            settings: target.settings,
+            commonFormat: .pcmFormatFloat32,
+            interleaved: false
+        )
+        let inCap: AVAudioFrameCount = 65536
+        let ratio = target.sampleRate / max(sf.sampleRate, 1)
+        let outCap = AVAudioFrameCount(Double(inCap) * ratio) + 4096
+        guard let inBuf = AVAudioPCMBuffer(pcmFormat: sf, frameCapacity: inCap),
+              let outBuf = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: outCap) else {
+            throw BridgeError("无法分配混音转换缓冲")
+        }
+        var inputDone = false
+        while true {
+            outBuf.frameLength = 0
+            var thrown: NSError?
+            let status = converter.convert(to: outBuf, error: &thrown) { _, outStatus in
+                if inputDone {
+                    outStatus.pointee = .endOfStream
+                    return nil
+                }
+                do {
+                    inBuf.frameLength = 0
+                    try src.read(into: inBuf, frameCount: inCap)
+                    if inBuf.frameLength == 0 {
+                        inputDone = true
+                        outStatus.pointee = .endOfStream
+                        return nil
+                    }
+                    outStatus.pointee = .haveData
+                    return inBuf
+                } catch {
+                    inputDone = true
+                    outStatus.pointee = .endOfStream
+                    return nil
+                }
+            }
+            if let thrown { throw thrown }
+            if outBuf.frameLength > 0 {
+                try dst.write(from: outBuf)
+            }
+            if status == .endOfStream { break }
+            if status == .error { throw BridgeError("混音重采样失败") }
+        }
         return out
     }
 
     /// 伴奏 ×1.021；人声 = 原混音 − 补偿后的伴奏；两条都写 16-bit PCM WAV。
+    /// 混音先经 AVAudioConverter 归一到伴奏的采样率/声道；写入阶段按帧回报 92%→99% 的细粒度进度。
     private func compensateAndWrite(
         mixURL: URL,
         separated: SeparatedAudioFiles,
         outputDir: URL,
-        jobId: String
+        jobId: String,
+        workDir: URL,
+        listener: DaijinMdxListener
     ) throws -> (URL, URL) {
-        let mix = try AVAudioFile(forReading: mixURL, commonFormat: .pcmFormatFloat32, interleaved: false)
         let inst = try AVAudioFile(forReading: separated.instrumental, commonFormat: .pcmFormatFloat32, interleaved: false)
         let format = inst.processingFormat
+        let normalizedMixURL = try normalizedMix(input: mixURL, target: format, workDir: workDir)
+        let mix = try AVAudioFile(forReading: normalizedMixURL, commonFormat: .pcmFormatFloat32, interleaved: false)
         let vocalsURL = outputDir.appendingPathComponent("\(jobId)_vocals.wav")
         let instURL = outputDir.appendingPathComponent("\(jobId)_instrumental.wav")
+        let channels = Int(format.channelCount)
         let settings: [String: Any] = [
             AVFormatIDKey: kAudioFormatLinearPCM,
             AVSampleRateKey: format.sampleRate,
-            AVNumberOfChannelsKey: 2,
+            AVNumberOfChannelsKey: channels,
             AVLinearPCMBitDepthKey: 16,
             AVLinearPCMIsFloatKey: false,
             AVLinearPCMIsBigEndianKey: false,
@@ -233,12 +368,16 @@ final class DaijinEngineBridge: NSObject, DaijinIosNativeEngine {
             interleaved: false
         )
 
+        let totalFrames = max(inst.length, 1)
         let chunk: AVAudioFrameCount = 65536
         var remaining = inst.length
         var mixRemaining = mix.length
         var gain = compensate
+        var framesDone: AVAudioFramePosition = 0
+        var lastProgress = ProcessInfo.processInfo.systemUptime
 
         while remaining > 0 {
+            try Task.checkCancellation()
             let n = AVAudioFrameCount(min(AVAudioFramePosition(chunk), remaining))
             guard let instBuf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: n) else {
                 throw BridgeError("无法分配伴奏缓冲")
@@ -265,12 +404,12 @@ final class DaijinEngineBridge: NSObject, DaijinIosNativeEngine {
             let readFrames = Int(mixBuf.frameLength)
             if readFrames < Int(got) {
                 let missing = Int(got) - readFrames
-                for ch in 0..<Int(format.channelCount) {
+                for ch in 0..<channels {
                     memset(mixData[ch].advanced(by: readFrames), 0, missing * MemoryLayout<Float>.size)
                 }
             }
 
-            for ch in 0..<Int(format.channelCount) {
+            for ch in 0..<channels {
                 // 伴奏 × 1.021（UVR 导出补偿）
                 vDSP_vsmul(instData[ch], 1, &gain, instData[ch], 1, vDSP_Length(got))
                 // 人声 = 混音 − 伴奏
@@ -279,6 +418,13 @@ final class DaijinEngineBridge: NSObject, DaijinIosNativeEngine {
             try instFile.write(from: instBuf)
             try vocalsFile.write(from: vocBuf)
             remaining -= AVAudioFramePosition(got)
+            framesDone += AVAudioFramePosition(got)
+            let now = ProcessInfo.processInfo.systemUptime
+            if now - lastProgress > 0.12 || remaining <= 0 {
+                lastProgress = now
+                let frac = Float(framesDone) / Float(totalFrames)
+                listener.onProgress(progress: 0.92 + 0.07 * frac, stage: "混音补偿并写回")
+            }
         }
         return (vocalsURL, instURL)
     }

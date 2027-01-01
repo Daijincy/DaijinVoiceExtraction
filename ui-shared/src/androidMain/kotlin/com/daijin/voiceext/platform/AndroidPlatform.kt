@@ -42,6 +42,16 @@ actual object PlatformInfo {
             append(" heapMax=").append(runtime.maxMemory() / 1_048_576).append("MB")
         }
     }
+
+    actual fun openAppSettings() {
+        runCatching {
+            val app = DaijinAndroid.app
+            val intent = Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                .setData(Uri.fromParts("package", app.packageName, null))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            app.startActivity(intent)
+        }
+    }
 }
 
 actual object PlatformClock {

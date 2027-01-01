@@ -61,6 +61,17 @@ actual object PlatformInfo {
             append(" mem=").append(info.physicalMemory / 1048576UL).append("MB")
         }
     }
+
+    actual fun openAppSettings() {
+        runCatching {
+            val url = NSURL.URLWithString(platform.UIKit.UIApplicationOpenSettingsURLString) ?: return
+            UIApplication.sharedApplication.openURL(
+                url,
+                options = emptyMap<Any?, Any>(),
+                completionHandler = null,
+            )
+        }
+    }
 }
 
 actual object PlatformClock {

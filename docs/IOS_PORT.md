@@ -81,3 +81,29 @@ CI：push 到 `main` 或 `ios-port` 会触发 `.github/workflows/ios.yml`，产�
 - **文件选择**：`UIDocumentPickerViewController(forOpeningContentTypes:asCopy:)` 选中后拷进 `Caches/imported/<时间戳>/原文件名`，业务层只认沙盒文件路径（与 Android SAF 拷入一致）；导出走 `forExportingURLs:`。
 - **第三方**：`iosApp/vendor/AduoerUVR` 为 [YangZxi/aduoer-uvr](https://github.com/YangZxi/aduoer-uvr) 的 Swift 源码（Apache-2.0，见同目录 LICENSE / NOTICE / THIRD_PARTY_NOTICES.md）。
 - **壳子**：复用 NexioSchedule（AGPL-3.0）的 `CourseScheduleTheme / OnboardingFlow / LiquidGlassBottomBar / AppStorage(SQLite)` 等共享层，iOS 启动注入见 `DaijinIos.kt` 的 `bootstrapDaijinIos()`。
+
+## v1.0 打磨轮：100 项自查修复 + 「一镜到底」连续镜头动效
+
+对应审计清单 `DaijinVoice-iOS全面自查100条.md`（1–100 条）与新增动效需求，落地如下：
+
+### 一镜到底动效
+- **`core/ui/Motion.kt`**：全局动效 token（`QUICK_MS=150 / STANDARD_MS=260 / EMPHASIZED_MS=380 / SHEET_MS=420`；`standardEasing / emphasizedEasing / snappyEasing`；`fastSpring / elasticSpring(dampingRatio 0.74, stiffness 320) / softSpring`），以及 `LocalReduceMotion`（系统「减弱动态效果 / 移除动画」时全部缩放/模糊退化为纯淡入或瞬时）。
+- **`core/ui/ElasticScene.kt`**：
+  - `ElasticUnderlay(active)`：任何二级页面（设置 / 处理中 / 结果 / 新建任务弹窗）打开时，底层主界面整体在弹性弹簧上缩至 0.92、圆角化 30dp、动态模糊 18dp 并轻微压暗，关闭时同一弹簧反向弹回；视觉上是同一镜头连续变焦，而非两张页面切换。
+  - `ElasticTransitions.enter/exit(push, reduce)`：覆盖层进入从 1.08 弹性回落到 1 并淡入 + 1/10 视差；退出收向 0.94 反向弹走并淡出；返回时方向镜像。
+- **`MainShell.kt`**：重构为「底层主界面（`ElasticUnderlay`）+ `AnimatedContent(Overlay)` 二级场景 + 底栏 `AnimatedVisibility`」三层；切 tab 用带方向感的横向弹性滑动 + 淡入；删除任务出现可撤销胶囊（`AnimatedVisibility` 弹簧滑入）；再点当前 tab → `reselectTab` 让列表平滑回顶；`LocalReduceMotion` 与 `GatedHaptic` 注入全局。
+- 组件级：`miuixClickable` 弹簧按压 0.965；`OptionChip` 选中色过渡 + 按下 0.96 回弹；`SwitchRow/EntryRow` 整行可点 + 按压高亮；`LargeTitle` 随列表滚动淡出缩小；列表 `animateItem` 进出场；进度/百分比 `animateFloatAsState` 平滑跟随；试听卡片显示真实播放进度。
+
+### 100 项修复要点（P0 全修，P1/P2 大部分落地）
+- 启动性能：`ModelStore.prime()` 只查存在性，后台 `refresh()` 再做全量 SHA256；设置项「自动校验模型」真正生效（关闭则跳过哈希，重新打开立即后台校验）。
+- 返回键/手势：处理中返回弹确认框再取消（不再一键丢进度）；设置/结果层返回逐级收回并带一镜到底反向动画；新增 `SeparationEngine.cancel()`，iOS 取消 Swift Task 真实中止推理，Android 取消协程。
+- iOS 进度与下载：`IosMdxEngine` 迁到 `Dispatchers.IO`，进度按分块与 ETA 映射，`ensureActive` 抛 `CancellationException`；下载改为 URLSession 流式（新 `DaijinDownloadBridge.swift`），60ms 节流上报已下载/总字节（MB 精度），先写 `<id>.tmp` 目录、大小 + SHA256 校验通过后原子替换，失败重试 3 次；移除/重下模型调用 `clearCompiledModels()` 清编译缓存。
+- 引擎正确性（Swift `DaijinEngineBridge.swift`）：裁剪分块处理避免整段入内存；`normalizedMix` 用 `AVAudioConverter` 统一采样率/声道后再做混音与补偿；按帧回报写入进度；修复 `AVNumberOfChannelsKey` 取实际声道；`audioDuration` 用 `AVAudioPlayer` 优先；编译缓存按 Manifest size/mtime 签名。
+- 导出与文件：iOS 导出独立临时目录 + 后台拷贝 + 完成清理；音频导入后台拷贝并防连点重复弹选择器；iOS 播放进后台自动暂停，`AVAudioSession` 播客类别；时长未知不再显示假滑块（隐藏裁剪直接整段处理），试听按真实播放位置在选区末尾停下。
+- 状态与触感：提示改为 `Channel` 事件流（连发不丢、同文案可重复）；`AppHaptics` 总开关 + 双端 `PlatformHaptics`（Android Vibrator / iOS UIImpact+UINotification）；`GatedHaptic` 接管 Compose `LocalHapticFeedback`；崩溃日志/模型校验/缓存清理/撤销删除均接入触感与提示。
+- 模型校验：`ModelVerifier` 对 iOS Core ML 逐 asset 校验并在弹窗展示每个文件的 SHA 比对结果；不再拿首个 asset 哈希对比整包。
+- 数据与设置：清理死字段 `glassOn`；`AppSettings.autoVerify` 接线；`deleteJob` 3.5 秒撤销窗口（文件延迟删除）；`cleanupImported` 清理导入副本；单任务队列 `heavyJobLock`；设置页存储项显示后台统计的可清理缓存大小、崩溃日志复制、打开系统设置（`PlatformInfo.openAppSettings()`）。
+- 跨平台编译：新增 `Format.kt`（`fmtDec/fmtDuration/fmtClock/fmtBytes`）替换全部 `String.format`/`.format(...)`（Kotlin/Native 无此 API）；新增 `Loc.kt` 的 `L(zh, tw, ja, en)`，七个页面与底栏/弹窗全部接入四语（简中/繁中/日本語/English），随 `AppLanguage.resolved` 即时切换。
+- 资源：补齐 `AppIcon.appiconset`（1024×1024，深蓝渐变 + 双波形分流图，无 Alpha），`project.yml` 设置 `ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon`，`UIRequiredDeviceCapabilities: [arm64]`，`UIApplicationSupportsIndirectInputEvents: true`，移除 `UIRequiresFullScreen`。
+
+> 注：以上改动在 Linux 环境完成，未经 Xcode / Gradle 实机编译；首次在 macOS 上构建如遇编译告警请按日志修正。

@@ -12,7 +12,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * 模型仓库：下载（校验 SHA256）+ 导入 + 移除，状态以 [State] 暴露给模型页。
- * 平台差异（Android: ONNX + 多源并行下载；iOS: Core ML .mlpackage 逐文件下载）全部收在 [ModelFiles]。
+ * 启动时先 [prime] 做廉价的存在性检查（主线程安全），再在后台线程 [refresh] 做完整 SHA256 校验，
+ * 避免冷启动首帧被 33MB 权重的哈希阻塞。
  */
 class ModelStore {
 
@@ -25,6 +26,11 @@ class ModelStore {
         val sizeMb: Int = 0,
         /** 当前尝试的源描述（下载中展示） */
         val source: String = "",
+        /** 下载中已接收 / 总字节（用于 MB 显示） */
+        val downloadedBytes: Long = 0L,
+        val totalBytes: Long = 0L,
+        /** 后台正在做全量校验 */
+        val verifying: Boolean = false,
     )
 
     private val _states = MutableStateFlow(
@@ -32,37 +38,54 @@ class ModelStore {
     )
     val states: StateFlow<Map<String, State>> = _states.asStateFlow()
 
-    init {
-        refresh()
+    /** 是否在启动/切换设置时做完整 SHA 校验（设置页「启动时自动校验权重」）。关闭时只做存在性检查。 */
+    var autoVerify: Boolean = true
+
+    /** 廉价预热：只看文件是否存在，不读盘哈希。 */
+    fun prime() {
+        _states.update { map ->
+            map.mapValues { (id, old) ->
+                if (old.status == Status.DOWNLOADING) old
+                else {
+                    val spec = CatalogModels.visibleById(id)
+                    if (spec != null && ModelFiles.isInstalled(spec)) {
+                        State(status = Status.READY, sizeMb = ModelFiles.sizeMb(spec), verifying = true)
+                    } else State()
+                }
+            }
+        }
+    }
+
+    /** 完整校验（后台线程）：存在但哈希不符则自愈删除并标 FAILED。 */
+    suspend fun refresh() = withContext(Dispatchers.Default) {
+        val verified = CatalogModels.visible.associate { spec ->
+            val installed = ModelFiles.isInstalled(spec)
+            if (!installed) {
+                spec.id to State()
+            } else if (!autoVerify) {
+                // 用户关闭了自动校验：只确认存在，不读盘哈希
+                spec.id to State(status = Status.READY, sizeMb = ModelFiles.sizeMb(spec))
+            } else {
+                val bad = ModelFiles.checkLocal(spec)
+                if (bad != null) {
+                    ModelFiles.remove(spec)
+                    spec.id to State(status = Status.FAILED, error = "本地权重损坏：$bad，请重新下载")
+                } else {
+                    spec.id to State(status = Status.READY, sizeMb = ModelFiles.sizeMb(spec))
+                }
+            }
+        }
+        _states.update { map ->
+            map.mapValues { (id, old) ->
+                if (old.status == Status.DOWNLOADING) old else verified[id] ?: old
+            }
+        }
     }
 
     fun fileFor(id: String): String =
         CatalogModels.visibleById(id)?.let { ModelFiles.pathOf(it) } ?: ""
 
     fun isReady(id: String): Boolean = _states.value[id]?.status == Status.READY
-
-    fun refresh() {
-        _states.update { map ->
-            map.mapValues { (id, old) ->
-                if (old.status == Status.DOWNLOADING) old
-                else {
-                    val spec = CatalogModels.visibleById(id)
-                    if (spec == null || !ModelFiles.isInstalled(spec)) {
-                        State()
-                    } else {
-                        val bad = ModelFiles.checkLocal(spec)
-                        if (bad != null) {
-                            // 旧版本可能把 HTML 错误页/截断内容当成权重落盘，这里自愈
-                            ModelFiles.remove(spec)
-                            State(status = Status.FAILED, error = "本地权重损坏：$bad，请重新下载或导入")
-                        } else {
-                            State(status = Status.READY, sizeMb = ModelFiles.sizeMb(spec))
-                        }
-                    }
-                }
-            }
-        }
-    }
 
     private fun setState(id: String, state: State) {
         _states.update { it + (id to state) }
@@ -76,13 +99,20 @@ class ModelStore {
             setState(id, State(status = Status.FAILED, error = "该模型需导入 ONNX 权重"))
             return
         }
-        setState(id, State(status = Status.DOWNLOADING))
+        val totalBytes = spec.coreMl?.assets?.sumOf { it.bytes } ?: 0L
+        setState(id, State(status = Status.DOWNLOADING, totalBytes = totalBytes))
         val error = withContext(Dispatchers.Default) {
             try {
                 ModelFiles.download(spec) { progress, source ->
                     setState(
                         id,
-                        State(status = Status.DOWNLOADING, progress = progress, source = source),
+                        State(
+                            status = Status.DOWNLOADING,
+                            progress = progress,
+                            source = source,
+                            downloadedBytes = (progress * totalBytes).toLong(),
+                            totalBytes = totalBytes,
+                        ),
                     )
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {

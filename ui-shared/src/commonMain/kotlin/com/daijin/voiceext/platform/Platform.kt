@@ -40,6 +40,8 @@ expect object PlatformInfo {
     fun copyToClipboard(text: String)
     /** 崩溃日志里的设备摘要（机型 / 系统 / 内存）。 */
     fun deviceSummary(): String
+    /** 打开本应用的系统设置页（通知/存储/权限）。 */
+    fun openAppSettings()
 }
 
 expect object PlatformClock {
@@ -75,6 +77,21 @@ expect object PlatformFs {
 expect fun sha256OfFile(path: String): String
 
 expect fun cpuCount(): Int
+
+/** 系统是否开启「减弱动态效果 / 移除动画」。 */
+expect fun isReduceMotionEnabled(): Boolean
+
+// ── 触感反馈（统一受设置开关控制，见 AppHaptics）────────────────────────────
+
+enum class HapticKind { LIGHT, MEDIUM, RIGID, SOFT }
+
+enum class HapticNotify { SUCCESS, WARNING, ERROR }
+
+expect object PlatformHaptics {
+    fun impact(kind: HapticKind)
+    fun notify(kind: HapticNotify)
+    fun selection()
+}
 
 // ── 模型权重布局 / 下载 / 导入 ────────────────────────────────────────────
 
@@ -118,6 +135,10 @@ expect class PlatformPlayer() {
     fun stop()
     fun release()
     fun seekTo(ms: Int)
+    /** 当前播放位置（毫秒）；未加载返回 0。 */
+    fun currentPositionMs(): Int
+    /** 媒体总时长（毫秒）；未知返回 0。 */
+    fun durationMs(): Int
     var onCompletion: (() -> Unit)?
 }
 
@@ -184,6 +205,7 @@ expect fun PlatformBottomBar(
     tabs: List<BottomTabItem>,
     selectedTab: Int,
     onTabSelected: (Int) -> Unit,
+    onTabReselected: () -> Unit,
     backdrop: GlassBackdrop,
     modifier: Modifier,
 )

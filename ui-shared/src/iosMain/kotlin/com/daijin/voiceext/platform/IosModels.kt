@@ -3,25 +3,15 @@
 package com.daijin.voiceext.platform
 
 import com.daijin.voiceext.core.model.ModelSpec
-import com.daijin.voiceext.core.util.Sha256
-import com.haooz.chedule.data.platform.toByteArray
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import platform.Foundation.NSData
-import platform.Foundation.NSHTTPURLResponse
-import platform.Foundation.NSURL
-import platform.Foundation.NSURLSession
-import platform.Foundation.NSURLSessionConfiguration
-import platform.darwin.DISPATCH_TIME_NOW
-import platform.darwin.dispatch_semaphore_create
-import platform.darwin.dispatch_semaphore_signal
-import platform.darwin.dispatch_semaphore_wait
-import platform.darwin.dispatch_time
 
 /**
- * iOS 权重布局：`Documents/models/<id>/<dirName>.mlpackage/...`（Core ML，原生推理，不走 ONNX Runtime）。
- * 逐文件下载（aduoer-uvr 发布的 FP16 Core ML 包，与 Android 同一份上游 UVR 权重），
- * 每个文件单独 SHA256 校验；iOS 暂不支持手动导入 .mlpackage。
+ * iOS 权重布局：`Documents/models/<id>/<dirName>.mlpackage/...`（Core ML，原生推理）。
+ * 下载走 Swift 桥的流式 URLSession（按字节回调进度 + 超时 120s + 失败重试 2 次）；
+ * 先落到 `<id>.tmp/` 临时目录，逐文件校验通过后原子替换正式目录——失败不破坏已有可用权重。
+ * 每个文件单独 SHA256 校验；iOS 不支持手动导入 .mlpackage。
  */
 actual object ModelFiles {
 
@@ -59,37 +49,78 @@ actual object ModelFiles {
     }
 
     actual suspend fun download(spec: ModelSpec, onProgress: (Float, String) -> Unit): String? =
-        withContext(Dispatchers.Default) {
+        withContext(Dispatchers.IO) {
             val coreMl = spec.coreMl ?: return@withContext "该模型没有 Core ML 权重"
-            val root = pathOf(spec)
-            PlatformFs.deleteRecursive(pkgDir(spec))
+            val downloader = DaijinIosNative.downloader
+                ?: return@withContext "下载桥未注册（Swift 侧未注入 DaijinDownloadBridge）"
+            val tmpRoot = pkgDir(spec) + ".tmp"
+            PlatformFs.deleteRecursive(tmpRoot)
             val total = coreMl.assets.sumOf { it.bytes }.coerceAtLeast(1L)
             var done = 0L
+            val throttled = ProgressThrottle { bytes, len ->
+                val frac = ((done + bytes).toFloat() / total).coerceIn(0f, 1f)
+                onProgress(frac, "aduoer-uvr")
+            }
             for (asset in coreMl.assets) {
-                onProgress((done.toFloat() / total).coerceIn(0f, 1f), "aduoer-uvr")
-                val data = fetchSync(asset.url, 30.0)
-                    ?: return@withContext fail(pkgDir(spec), "下载失败：${asset.url}")
-                val bytes = data.toByteArray()
-                if (bytes.size.toLong() != asset.bytes) {
-                    return@withContext fail(pkgDir(spec), "文件大小不符（${asset.path}：${bytes.size}/${asset.bytes}）")
+                val dest = tmpRoot + "/" + asset.path
+                PlatformFs.mkdirs(dest.substringBeforeLast('/', tmpRoot))
+                var attempt = 0
+                var lastError = ""
+                var ok = false
+                while (attempt < 3 && !ok) {
+                    if (attempt > 0) delay(800L * attempt)
+                    throttled.reset()
+                    val err = downloader.download(
+                        url = asset.url,
+                        destPath = dest,
+                        listener = object : DaijinDownloadListener {
+                            override fun onProgress(bytes: Long, total: Long) {
+                                throttled.report(bytes)
+                            }
+                        },
+                    )
+                    if (err.isNotEmpty()) {
+                        lastError = err
+                        attempt++
+                        continue
+                    }
+                    // 大小 + SHA 校验
+                    val size = PlatformFs.size(dest)
+                    if (size != asset.bytes) {
+                        lastError = "文件大小不符（${asset.path}：$size/${asset.bytes}）"
+                        PlatformFs.delete(dest)
+                        attempt++
+                        continue
+                    }
+                    val sha = sha256OfFile(dest)
+                    if (!sha.equals(asset.sha256, ignoreCase = true)) {
+                        lastError = "SHA256 不符（${asset.path}）"
+                        PlatformFs.delete(dest)
+                        attempt++
+                        continue
+                    }
+                    ok = true
                 }
-                val sha = Sha256.hex(Sha256().also { it.update(bytes) }.digest())
-                if (!sha.equals(asset.sha256, ignoreCase = true)) {
-                    return@withContext fail(pkgDir(spec), "SHA256 不符（${asset.path}）")
+                if (!ok) {
+                    PlatformFs.deleteRecursive(tmpRoot)
+                    return@withContext "下载失败（${asset.path}）：$lastError"
                 }
-                val ok = PlatformFs.writeBytes(root + "/" + asset.path, bytes)
-                if (!ok) return@withContext fail(pkgDir(spec), "写入失败，请检查存储空间")
-                done += bytes.size
+                done += asset.bytes
+                throttled.reset()
                 onProgress((done.toFloat() / total).coerceIn(0f, 1f), "aduoer-uvr")
             }
+            // 原子替换：先删旧目录，再把临时目录改名就位
+            val finalRoot = pkgDir(spec)
+            PlatformFs.deleteRecursive(finalRoot)
+            PlatformFs.mkdirs(finalRoot.substringBeforeLast('/', ""))
+            if (!PlatformFs.rename(tmpRoot, finalRoot)) {
+                PlatformFs.deleteRecursive(tmpRoot)
+                return@withContext "写入失败，请检查存储空间"
+            }
+            runCatching { DaijinIosNative.engine?.clearCompiledModels() }
             onProgress(1f, "aduoer-uvr")
             null
         }
-
-    private fun fail(dir: String, message: String): String {
-        PlatformFs.deleteRecursive(dir)
-        return message
-    }
 
     actual suspend fun importFile(spec: ModelSpec, file: PickedFile): String? =
         "iOS 版请直接在模型库下载官方 Core ML 权重（暂不支持手动导入）"
@@ -97,25 +128,25 @@ actual object ModelFiles {
     actual fun remove(spec: ModelSpec) {
         if (spec.coreMl == null) return
         PlatformFs.deleteRecursive(pkgDir(spec))
+        runCatching { DaijinIosNative.engine?.clearCompiledModels() }
     }
 
-    /** 同步 HTTPS 拉取（后台线程调用）：带请求超时，非 2xx 视为失败。 */
-    private fun fetchSync(url: String, timeoutSec: Double): NSData? {
-        val nsUrl = NSURL.URLWithString(url) ?: return null
-        val config = NSURLSessionConfiguration.ephemeralSessionConfiguration()
-        config.timeoutIntervalForRequest = timeoutSec
-        val session = NSURLSession.sessionWithConfiguration(config)
-        val semaphore = dispatch_semaphore_create(0)
-        var out: NSData? = null
-        session.dataTaskWithURL(nsUrl) { data, response, _ ->
-            val http = response as? NSHTTPURLResponse
-            val code = http?.statusCode?.toInt() ?: 0
-            if (code in 200..299) out = data
-            dispatch_semaphore_signal(semaphore)
-        }.resume()
-        val timeoutNs = (timeoutSec * 1000000000.0).toLong()
-        dispatch_semaphore_wait(semaphore, dispatch_time(DISPATCH_TIME_NOW, timeoutNs))
-        runCatching { session.finishTasksAndInvalidate() }
-        return out
+    /** 进度节流：60ms 内多次字节回调合并成一次 UI 更新。 */
+    private class ProgressThrottle(private val sink: (bytes: Long, total: Long) -> Unit) {
+        private var lastEmit = 0L
+        private var pending = 0L
+
+        fun report(bytes: Long) {
+            pending = bytes
+            val now = PlatformClock.elapsedRealtimeMs()
+            if (now - lastEmit >= 60L) {
+                lastEmit = now
+                sink(pending, 0L)
+            }
+        }
+
+        fun reset() {
+            pending = 0L
+        }
     }
 }

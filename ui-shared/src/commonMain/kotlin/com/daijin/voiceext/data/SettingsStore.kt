@@ -17,8 +17,6 @@ data class AppSettings(
     val onboarded: Boolean = false,
     /** 下载/导入后是否自动校验权重完整 */
     val autoVerify: Boolean = true,
-    /** 底栏与卡片是否启用实时模糊玻璃 */
-    val glassOn: Boolean = true,
 ) {
     val overlapFraction: Float
         get() = when (overlapLevel) {
@@ -42,7 +40,6 @@ class SettingsStore {
             overlapLevel = prefs.getInt("overlap", 0),
             onboarded = prefs.getBoolean("onboarded", false),
             autoVerify = appPrefs.getBoolean("auto_verify_model", true),
-            glassOn = prefs.getBoolean("glass_on", true),
         ),
     )
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
@@ -71,11 +68,6 @@ class SettingsStore {
     fun setAutoVerify(enabled: Boolean) {
         appPrefs.edit { putBoolean("auto_verify_model", enabled) }
         _settings.value = _settings.value.copy(autoVerify = enabled)
-    }
-
-    fun setGlassOn(enabled: Boolean) {
-        prefs.edit { putBoolean("glass_on", enabled) }
-        _settings.value = _settings.value.copy(glassOn = enabled)
     }
 
     fun setHaptic(enabled: Boolean) {

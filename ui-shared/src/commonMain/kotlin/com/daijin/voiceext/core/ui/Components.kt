@@ -1,8 +1,12 @@
 package com.daijin.voiceext.core.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,7 +16,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Icon
@@ -20,14 +29,25 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.haooz.chedule.i18n.AppLanguage
 
 /** 分组小标题（对应 SmallTitle）。 */
 @Composable
@@ -73,15 +93,29 @@ fun EntryRow(
     onClick: (() -> Unit)? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressBg by animateColorAsState(
+        targetValue = if (pressed && onClick != null) {
+            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+        } else Color.Transparent,
+        animationSpec = tween(Motion.QUICK_MS),
+        label = "entryPress",
+    )
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .background(pressBg)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
                 enabled = onClick != null,
-                onClick = { onClick?.invoke() },
-            )
+                role = Role.Button,
+            ) {
+                if (onClick != null) {
+                    AppHaptics.impact()
+                    onClick()
+                }
+            }
             .padding(start = 16.dp, end = 13.dp, top = 14.dp, bottom = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -116,16 +150,18 @@ fun EntryRow(
             )
             Spacer(Modifier.width(8.dp))
         }
-        Icon(
-            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            contentDescription = null,
-            modifier = Modifier.size(17.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        if (onClick != null) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                modifier = Modifier.size(17.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
-/** 入口图标底板：8dp 圆角、主题色浅底。 */
+/** 入口图标底板：10dp 圆角、主题色浅底。 */
 @Composable
 fun EntryIconTile(
     accent: Color,
@@ -142,7 +178,7 @@ fun EntryIconTile(
     }
 }
 
-/** 离散选项 chips：选中主色底白字，未选容器灰底。 */
+/** 离散选项 chips：选中主色底白字，未选容器灰底；选中/按下都有过渡动效。 */
 @Composable
 fun OptionChip(
     label: String,
@@ -150,15 +186,41 @@ fun OptionChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val bg = if (selected) MaterialTheme.colorScheme.primary
-    else MaterialTheme.colorScheme.surfaceContainer
-    val fg = if (selected) MaterialTheme.colorScheme.onPrimary
-    else MaterialTheme.colorScheme.onSurface
+    val bg by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primary
+        else MaterialTheme.colorScheme.surfaceContainer,
+        animationSpec = tween(Motion.QUICK_MS, easing = Motion.standardEasing),
+        label = "chipBg",
+    )
+    val fg by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.onPrimary
+        else MaterialTheme.colorScheme.onSurface,
+        animationSpec = tween(Motion.QUICK_MS),
+        label = "chipFg",
+    )
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = Motion.fastSpring(),
+        label = "chipScale",
+    )
     Box(
         modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(RoundedCornerShape(14.dp))
             .background(bg)
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.RadioButton,
+            ) {
+                AppHaptics.selection()
+                onClick()
+            }
             .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -171,7 +233,7 @@ fun OptionChip(
     }
 }
 
-/** 开关行：标题 + 摘要 + 右侧 Switch。 */
+/** 开关行：整行可点（Role.Switch），左侧标题/摘要 + 右侧 Switch。 */
 @Composable
 fun SwitchRow(
     title: String,
@@ -180,9 +242,27 @@ fun SwitchRow(
     modifier: Modifier = Modifier,
     summary: String? = null,
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressBg by animateColorAsState(
+        targetValue = if (pressed) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+        else Color.Transparent,
+        animationSpec = tween(Motion.QUICK_MS),
+        label = "switchPress",
+    )
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .background(pressBg)
+            .toggleable(
+                value = checked,
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Switch,
+            ) { value ->
+                AppHaptics.selection()
+                onCheckedChange(value)
+            }
             .padding(start = 16.dp, end = 13.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -200,7 +280,7 @@ fun SwitchRow(
                 )
             }
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 
@@ -209,10 +289,10 @@ fun SwitchRow(
 fun GroupDivider(modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
+            .padding(start = 16.dp)
             .fillMaxWidth()
             .height(1.dp)
-            .padding(start = 16.dp)
-            .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+            .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
     )
 }
 
@@ -224,9 +304,8 @@ fun SoftCard(
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
     val dark = androidx.compose.foundation.isSystemInDarkTheme()
-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp)
-    val bg = if (dark) androidx.compose.ui.graphics.Color(0xFF1C1C1E)
-    else androidx.compose.ui.graphics.Color.White
+    val shape = RoundedCornerShape(22.dp)
+    val bg = if (dark) Color(0xFF1C1C1E) else Color.White
     androidx.compose.material3.Surface(
         modifier = modifier.fillMaxWidth(),
         shape = shape,
@@ -244,6 +323,7 @@ fun SoftCard(
  * 底部/对话框用的单行文本输入（自绘，替代 material3 TextField）。
  * 说明：material3 的 TextField 走 foundation style API，在本工程
  * foundation 1.12.1 运行时下会 AbstractMethodError（点重命名即崩），故自绘。
+ * 支持外部 FocusRequester（弹窗打开自动聚焦）与 IME Done 直接提交。
  */
 @Composable
 fun RenameTextField(
@@ -251,6 +331,8 @@ fun RenameTextField(
     onValueChange: (String) -> Unit,
     label: String,
     modifier: Modifier = Modifier,
+    focusRequester: FocusRequester? = null,
+    onDone: (() -> Unit)? = null,
 ) {
     Column(modifier.fillMaxWidth()) {
         Text(
@@ -258,17 +340,23 @@ fun RenameTextField(
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        androidx.compose.foundation.text.BasicTextField(
+        BasicTextField(
             value = value,
             onValueChange = onValueChange,
             singleLine = true,
             textStyle = MaterialTheme.typography.bodyLarge.copy(
                 color = MaterialTheme.colorScheme.onSurface,
             ),
-            cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Text,
+                imeAction = if (onDone != null) ImeAction.Done else ImeAction.Default,
+            ),
+            keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 8.dp)
+                .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
                 .clip(RoundedCornerShape(14.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
                 .padding(horizontal = 14.dp, vertical = 12.dp),

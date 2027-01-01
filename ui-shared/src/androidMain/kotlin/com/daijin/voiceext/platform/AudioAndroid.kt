@@ -218,4 +218,8 @@ actual class PlatformPlayer actual constructor() {
     actual fun seekTo(ms: Int) {
         runCatching { player.seekTo(ms.coerceAtLeast(0)) }
     }
+
+    actual fun currentPositionMs(): Int = runCatching { player.currentPosition }.getOrDefault(0)
+
+    actual fun durationMs(): Int = runCatching { player.duration }.getOrDefault(0)
 }

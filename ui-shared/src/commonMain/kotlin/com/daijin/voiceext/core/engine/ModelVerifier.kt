@@ -10,10 +10,18 @@ import kotlinx.coroutines.withContext
 
 /**
  * 模型单独检验：SHA256 + 真实加载 + 一次 dummy 推理，
- * 报告输入/输出形状与耗时。用户可在模型页对每个模型单独触发。
- * 平台差异收在 [runModelProbe]：Android 走 ONNX Runtime，iOS 走 Core ML。
+ * 报告输入/输出形状与耗时。Android 校验单个 ONNX 文件（spec.sha256）；
+ * iOS 校验 Core ML 包内每个 asset（coreMl.assets），逐文件给出比对结果。
  */
 object ModelVerifier {
+
+    data class AssetCheck(
+        val name: String,
+        val ok: Boolean,
+        val sha: String,
+        val expected: String,
+        val bytes: Long,
+    )
 
     data class Report(
         val ok: Boolean,
@@ -22,11 +30,55 @@ object ModelVerifier {
         val inputShape: String = "",
         val outputShape: String = "",
         val elapsedMs: Long = 0,
+        val assets: List<AssetCheck> = emptyList(),
     )
 
     suspend fun verify(spec: ModelSpec, filePath: String): Report = withContext(Dispatchers.Default) {
         if (!PlatformFs.exists(filePath)) {
             return@withContext Report(false, "权重文件不存在")
+        }
+        val coreMl = spec.coreMl
+        if (coreMl != null) {
+            // iOS：逐 asset 校验（与 ModelFiles.checkLocal 同口径）
+            val checks = coreMl.assets.map { asset ->
+                val p = filePath + "/" + asset.path
+                val exists = PlatformFs.exists(p)
+                val sha = if (exists) runCatching { sha256OfFile(p) }.getOrDefault("") else ""
+                AssetCheck(
+                    name = asset.path,
+                    ok = exists && sha.equals(asset.sha256, ignoreCase = true),
+                    sha = sha,
+                    expected = asset.sha256,
+                    bytes = asset.bytes,
+                )
+            }
+            val allOk = checks.all { it.ok }
+            val probe: ModelProbeResult = try {
+                runModelProbe(spec, filePath)
+            } catch (e: Throwable) {
+                ModelProbeResult(false, e.message ?: e::class.simpleName ?: "未知错误")
+            }
+            return@withContext if (!probe.ok) {
+                Report(
+                    ok = false,
+                    message = "检验失败：${probe.message}",
+                    inputShape = probe.inputShape,
+                    outputShape = probe.outputShape,
+                    elapsedMs = probe.elapsedMs,
+                    assets = checks,
+                )
+            } else {
+                val hashNote = if (allOk) "全部文件 SHA256 与官方一致" else "有文件 SHA256 不一致，建议重新下载"
+                Report(
+                    ok = allOk,
+                    message = "检验通过 · $hashNote · dummy 推理 ${probe.elapsedMs}ms",
+                    sha256 = checks.firstOrNull()?.sha.orEmpty(),
+                    inputShape = probe.inputShape,
+                    outputShape = probe.outputShape,
+                    elapsedMs = probe.elapsedMs,
+                    assets = checks,
+                )
+            }
         }
         val sha = runCatching { sha256OfFile(filePath) }.getOrDefault("")
         val probe: ModelProbeResult = try {

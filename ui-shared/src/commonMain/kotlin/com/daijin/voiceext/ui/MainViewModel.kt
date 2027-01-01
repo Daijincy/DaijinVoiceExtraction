@@ -9,12 +9,15 @@ import com.daijin.voiceext.core.model.AudioSource
 import com.daijin.voiceext.core.model.CatalogModels
 import com.daijin.voiceext.core.model.JobStatus
 import com.daijin.voiceext.core.model.SeparationJob
+import com.daijin.voiceext.core.ui.AppHaptics
+import com.daijin.voiceext.core.ui.fmtBytes
 import com.daijin.voiceext.data.AppSettings
 import com.daijin.voiceext.data.JobRepository
 import com.daijin.voiceext.data.JobStore
 import com.daijin.voiceext.data.ModelStore
 import com.daijin.voiceext.data.SettingsStore
 import com.daijin.voiceext.platform.CrashGuard
+import com.daijin.voiceext.platform.HapticNotify
 import com.daijin.voiceext.platform.PickedFile
 import com.daijin.voiceext.platform.PlatformAudio
 import com.daijin.voiceext.platform.PlatformClock
@@ -24,11 +27,17 @@ import com.daijin.voiceext.platform.createSeparationEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.random.Random
 
@@ -42,9 +51,20 @@ class MainViewModel : ViewModel() {
     val modelStates: StateFlow<Map<String, ModelStore.State>> = modelStore.states
 
     private val runningJobs = mutableMapOf<String, Job>()
+    private val runningEngines = mutableMapOf<String, SeparationEngine>()
+    private val deleteTimers = mutableMapOf<String, Job>()
+
+    /** 单任务队列：Core ML / ONNX 重任务同一时刻只跑一个，其余保持 QUEUED（排队中）。 */
+    private val heavyJobLock = Mutex()
+
+    /** 提示事件流：连发不覆盖、同文案可重复触发（替代原来的单值 notice 槽）。 */
+    private val _notices = Channel<String>(Channel.BUFFERED)
+    val notices: Flow<String> = _notices.receiveAsFlow()
 
     private val _uiState = MutableStateFlow(UiState())
     val uiState: StateFlow<UiState> = _uiState.asStateFlow()
+
+    private var pickToken = 0
 
     data class UiState(
         val jobs: List<SeparationJob> = emptyList(),
@@ -52,25 +72,34 @@ class MainViewModel : ViewModel() {
         val selectedModelId: String = CatalogModels.visible.first().id,
         val currentJobId: String? = null,
         val currentTab: Int = 0,
-        val notice: String? = null,
+        /** 设置覆盖层（原先是 MainShell 的局部 remember，移入状态后可从任意位置打开/恢复） */
+        val settingsOpen: Boolean = false,
+        /** 再点当前底栏 tab 的自增计数：各列表页据此滚回顶部 */
+        val reselectTick: Int = 0,
         /** 模型单独检验：进行中的模型 id */
         val verifyingId: String? = null,
         /** 检验报告（弹出对话框） */
         val verifyReport: Pair<String, ModelVerifier.Report>? = null,
         val crashLog: String? = null,
+        /** 刚删除、仍处于可撤销窗口的任务 id */
+        val undoJobId: String? = null,
     )
 
     init {
+        AppHaptics.enabled = settings.value.haptic
+        modelStore.autoVerify = settings.value.autoVerify
         viewModelScope.launch {
             repository.jobs.collect { jobs ->
                 _uiState.update { it.copy(jobs = jobs) }
             }
         }
+        // 启动：先廉价 prime（只看文件存在），再后台完整校验（不阻塞首帧）
+        modelStore.prime()
+        viewModelScope.launch { modelStore.refresh() }
         val crash = CrashGuard.lastCrash()
         if (crash != null) {
-            _uiState.update {
-                it.copy(crashLog = crash, notice = "检测到上次崩溃日志，可在设置中查看")
-            }
+            _uiState.update { it.copy(crashLog = crash) }
+            notify("检测到上次崩溃日志，可在设置中查看")
         }
     }
 
@@ -83,7 +112,8 @@ class MainViewModel : ViewModel() {
         val spec = CatalogModels.visibleById(id) ?: return
         _uiState.update { it.copy(verifyingId = id) }
         viewModelScope.launch {
-            val report = ModelVerifier.verify(spec, modelStore.fileFor(id))
+            val report = runCatching { ModelVerifier.verify(spec, modelStore.fileFor(id)) }
+                .getOrElse { ModelVerifier.Report(false, "检验失败：${it.message ?: "未知错误"}") }
             _uiState.update { it.copy(verifyingId = null, verifyReport = id to report) }
         }
     }
@@ -100,10 +130,26 @@ class MainViewModel : ViewModel() {
     }
 
     // ── 设置 ──────────────────────────────────────────────
+    fun openSettings() {
+        _uiState.update { it.copy(settingsOpen = true) }
+    }
+
+    fun closeSettings() {
+        _uiState.update { it.copy(settingsOpen = false) }
+    }
+
     fun setTheme(mode: Int) = settingsStore.setTheme(mode)
-    fun setHaptic(enabled: Boolean) = settingsStore.setHaptic(enabled)
-    fun setAutoVerify(enabled: Boolean) = settingsStore.setAutoVerify(enabled)
-    fun setGlassOn(enabled: Boolean) = settingsStore.setGlassOn(enabled)
+    fun setHaptic(enabled: Boolean) {
+        settingsStore.setHaptic(enabled)
+        AppHaptics.enabled = enabled
+    }
+
+    fun setAutoVerify(enabled: Boolean) {
+        settingsStore.setAutoVerify(enabled)
+        modelStore.autoVerify = enabled
+        // 刚打开自动校验：立刻在后台补做一次完整校验
+        if (enabled) viewModelScope.launch { modelStore.refresh() }
+    }
     fun setThreads(n: Int) = settingsStore.setThreads(n)
     fun setOverlap(level: Int) = settingsStore.setOverlap(level)
 
@@ -124,7 +170,7 @@ class MainViewModel : ViewModel() {
     // ── 重命名 ────────────────────────────────────────────
     /** 导入后、开始前：改待处理音频的显示名。 */
     fun renamePendingAudio(name: String) {
-        val clean = name.trim()
+        val clean = name.trim().take(80)
         if (clean.isEmpty()) return
         _uiState.update { st ->
             st.copy(pendingAudio = st.pendingAudio?.copy(displayName = clean))
@@ -133,7 +179,7 @@ class MainViewModel : ViewModel() {
 
     /** 分离后：改某条分轨的名字（持久化，导出文件名跟随）。 */
     fun renameStem(jobId: String, stemKey: String, label: String) {
-        val clean = label.trim()
+        val clean = label.trim().take(60)
         if (clean.isEmpty()) return
         repository.update(jobId) { job ->
             job.copy(stems = job.stems.map {
@@ -144,29 +190,58 @@ class MainViewModel : ViewModel() {
 
     // ── 模型管理 ──────────────────────────────────────────
     fun downloadModel(id: String) {
-        viewModelScope.launch { modelStore.download(id) }
+        viewModelScope.launch {
+            modelStore.download(id)
+            val st = modelStates.value[id]
+            if (st?.status == ModelStore.Status.READY) {
+                AppHaptics.notify(HapticNotify.SUCCESS)
+                notify("模型已就绪")
+            } else {
+                AppHaptics.notify(HapticNotify.ERROR)
+                notify("下载失败：${st?.error ?: "未知错误"}")
+            }
+        }
     }
 
     fun importModel(id: String, file: PickedFile) {
         viewModelScope.launch {
             modelStore.importFrom(id, file)
-            notify("模型导入完成")
+            val st = modelStates.value[id]
+            if (st?.status == ModelStore.Status.READY) {
+                AppHaptics.notify(HapticNotify.SUCCESS)
+                notify("模型导入完成")
+            } else {
+                AppHaptics.notify(HapticNotify.ERROR)
+                notify("导入失败：${st?.error ?: "未知错误"}")
+            }
         }
     }
 
     fun removeModel(id: String) {
         modelStore.remove(id)
+        // 被移除的是当前选中模型 → 切到第一个可用模型（没有就回到默认首个）
+        if (_uiState.value.selectedModelId == id) {
+            val fallback = CatalogModels.visible.firstOrNull { modelStore.isReady(it.id) }?.id
+                ?: CatalogModels.visible.first().id
+            _uiState.update { it.copy(selectedModelId = fallback) }
+        }
         notify("已移除模型权重")
     }
 
     fun isModelReady(id: String): Boolean = modelStore.isReady(id)
 
     // ── 音频与任务 ────────────────────────────────────────
-    /** 选择器已把文件拷进沙盒：这里补时长等元数据并挂起新建任务弹窗。 */
+    /** 选择器已把文件拷进沙盒：后台读时长并挂起新建任务弹窗；用 token 防止连续选文件时旧结果覆盖新结果。 */
     fun pickAudio(file: PickedFile) {
+        val token = ++pickToken
         viewModelScope.launch {
             val duration = withContext(Dispatchers.Default) {
                 runCatching { PlatformAudio.durationSec(file.path) }.getOrDefault(0f)
+            }
+            if (token != pickToken) {
+                // 已被更新的选择覆盖：清理这份过期拷贝
+                cleanupImported(file.path)
+                return@launch
             }
             val source = AudioSource(
                 path = file.path,
@@ -188,8 +263,15 @@ class MainViewModel : ViewModel() {
         _uiState.update { it.copy(currentTab = tab) }
     }
 
+    /** 再点当前 tab：触发列表滚回顶部。 */
+    fun reselectTab() {
+        _uiState.update { it.copy(reselectTick = it.reselectTick + 1) }
+    }
+
     fun pickAudioDismissed() {
+        val pending = _uiState.value.pendingAudio
         _uiState.update { it.copy(pendingAudio = null) }
+        pending?.let { cleanupImported(it.path) }
     }
 
     fun openJob(id: String) {
@@ -198,10 +280,18 @@ class MainViewModel : ViewModel() {
 
     fun confirmJob(trimStartSec: Float = 0f, trimEndSec: Float = 0f) {
         val state = _uiState.value
-        val audio = state.pendingAudio?.copy(
-            trimStartSec = trimStartSec.coerceAtLeast(0f),
-            trimEndSec = trimEndSec,
-        ) ?: return
+        val raw = state.pendingAudio ?: return
+        val duration = raw.durationSec
+        val audio = raw.copy(
+            trimStartSec = trimStartSec.coerceAtLeast(0f).let { if (duration > 0f) it.coerceAtMost(duration) else it },
+            trimEndSec = trimEndSec.let { end ->
+                if (duration > 0f && end > 0f) end.coerceIn(0f, duration) else 0f
+            },
+        )
+        if (audio.trimEndSec > 0f && audio.trimEndSec <= audio.trimStartSec) {
+            notify("裁剪区间无效，请重新选择")
+            return
+        }
         val model = CatalogModels.visibleById(state.selectedModelId) ?: return
         if (!modelStore.isReady(model.id)) {
             notify("模型未就绪，请先在模型库下载或导入")
@@ -218,9 +308,9 @@ class MainViewModel : ViewModel() {
         runningJobs[job.id] = viewModelScope.launch { runJob(job.id) }
     }
 
-    private suspend fun runJob(id: String) {
-        val job = repository.jobs.value.firstOrNull { it.id == id } ?: return
-        val model = CatalogModels.visibleById(job.modelId) ?: return
+    private suspend fun runJob(id: String) = heavyJobLock.withLock {
+        val job = repository.jobs.value.firstOrNull { it.id == id } ?: return@withLock
+        val model = CatalogModels.visibleById(job.modelId) ?: return@withLock
         val s = settings.value
         val engine = createSeparationEngine(
             model,
@@ -230,6 +320,7 @@ class MainViewModel : ViewModel() {
                 overlap = s.overlapFraction,
             ),
         )
+        runningEngines[id] = engine
         repository.update(id) {
             it.copy(status = JobStatus.PROCESSING, progress = 0f, stage = "加载模型")
         }
@@ -250,23 +341,30 @@ class MainViewModel : ViewModel() {
             repository.update(id) {
                 it.copy(status = JobStatus.DONE, stems = result.stems, progress = 1f, stage = "完成")
             }
+            AppHaptics.notify(HapticNotify.SUCCESS)
             notify("分离完成：${job.audio.displayName}")
         } catch (e: CancellationException) {
             repository.update(id) { it.copy(status = JobStatus.CANCELED, stage = "已取消") }
+            notify("已取消：${job.audio.displayName}")
             throw e
         } catch (e: Throwable) {
-            // Kotlin/Native 侧的非 Exception 错误也要落到失败态，避免任务永远挂在进行中
             repository.update(id) {
                 it.copy(status = JobStatus.FAILED, error = e.message ?: "分离失败", stage = "失败")
             }
+            AppHaptics.notify(HapticNotify.ERROR)
+            notify("分离失败：${e.message ?: "未知错误"}")
         } finally {
+            runningEngines.remove(id)
             engine.close()
             runningJobs.remove(id)
+            cleanupImported(job.audio.path)
         }
     }
 
     fun cancelCurrent() {
         val id = _uiState.value.currentJobId ?: return
+        // 先让引擎中止底层推理（iOS: 取消 Swift Task；SourceSeparator 在块边界 checkCancellation），再取消协程
+        runCatching { runningEngines[id]?.cancel() }
         runningJobs[id]?.cancel()
     }
 
@@ -276,22 +374,73 @@ class MainViewModel : ViewModel() {
 
     fun deleteJob(id: String) {
         runningJobs[id]?.cancel()
+        val job = repository.jobs.value.firstOrNull { it.id == id } ?: return
         repository.remove(id)
-        PlatformFs.deleteRecursive(PlatformPaths.cacheDir() + "/stems/$id")
-        PlatformFs.deleteRecursive(PlatformPaths.filesDir() + "/separated/$id")
         if (_uiState.value.currentJobId == id) clearCurrent()
+        deleteTimers[id] = job
+        _uiState.update { it.copy(undoJobId = id) }
+        AppHaptics.impact()
+        // 延迟 3.5 秒真正删文件，窗口内可撤销
+        viewModelScope.launch {
+            delay(3500)
+            val removed = deleteTimers.remove(id)
+            if (removed != null) {
+                withContext(Dispatchers.Default) {
+                    PlatformFs.deleteRecursive(PlatformPaths.cacheDir() + "/stems/$id")
+                    PlatformFs.deleteRecursive(PlatformPaths.filesDir() + "/separated/$id")
+                    cleanupImportedNow(job.audio.path)
+                }
+            }
+            _uiState.update { st -> if (st.undoJobId == id) st.copy(undoJobId = null) else st }
+        }
+    }
+
+    fun undoDelete(): Boolean {
+        val id = _uiState.value.undoJobId ?: return false
+        val job = deleteTimers.remove(id) ?: return false
+        repository.add(job)
+        _uiState.update { it.copy(undoJobId = null) }
+        notify("已恢复任务")
+        return true
     }
 
     // ── 导出与缓存 ────────────────────────────────────────
     /** 导出结果回执（真正的文件拷贝在选择器回调里完成）。 */
     fun notifyExportResult(ok: Boolean, label: String) {
-        notify(if (ok) "已导出「$label」" else "导出失败")
+        if (ok) {
+            AppHaptics.notify(HapticNotify.SUCCESS)
+            notify("已导出「$label」")
+        } else {
+            AppHaptics.notify(HapticNotify.WARNING)
+            notify("导出失败")
+        }
+    }
+
+    /** 设置页展示用：后台统计可清理缓存大小。 */
+    suspend fun estimateCacheBytes(): Long = withContext(Dispatchers.Default) {
+        val activeIds = repository.jobs.value.filter { it.isActive }.map { it.id }.toSet()
+        val referencedImports = repository.jobs.value.map { it.audio.path }.toSet()
+        var total = 0L
+        listOf(
+            PlatformPaths.cacheDir() + "/stems",
+            PlatformPaths.filesDir() + "/separated",
+        ).forEach { dir ->
+            PlatformFs.list(dir).forEach { name ->
+                if (name !in activeIds) total += PlatformFs.size("$dir/$name")
+            }
+        }
+        val importedDir = PlatformPaths.cacheDir() + "/imported"
+        PlatformFs.list(importedDir).forEach { name ->
+            val dir = "$importedDir/$name"
+            if (referencedImports.none { it.startsWith(dir) }) total += PlatformFs.size(dir)
+        }
+        total
     }
 
     fun clearCache() {
         viewModelScope.launch {
-            val activeIds = repository.jobs.value
-                .filter { it.isActive }.map { it.id }.toSet()
+            val activeIds = repository.jobs.value.filter { it.isActive }.map { it.id }.toSet()
+            val referencedImports = repository.jobs.value.map { it.audio.path }.toSet()
             var freed = 0L
             withContext(Dispatchers.Default) {
                 listOf(
@@ -306,17 +455,34 @@ class MainViewModel : ViewModel() {
                         }
                     }
                 }
+                val importedDir = PlatformPaths.cacheDir() + "/imported"
+                PlatformFs.list(importedDir).forEach { name ->
+                    val dir = "$importedDir/$name"
+                    if (referencedImports.none { it.startsWith(dir) }) {
+                        freed += PlatformFs.size(dir)
+                        PlatformFs.deleteRecursive(dir)
+                    }
+                }
             }
-            notify("已清理 ${freed / 1_048_576} MB 缓存")
+            notify(if (freed <= 0L) "缓存已是空的" else "已清理 ${fmtBytes(freed)} 缓存")
         }
     }
 
     fun notify(message: String) {
-        _uiState.update { it.copy(notice = message) }
+        _notices.trySend(message)
     }
 
-    fun consumeNotice() {
-        _uiState.update { it.copy(notice = null) }
+    /** 导入到 cache/imported/<ts>/ 的源文件在任务结束/取消选择后清理，避免长期占盘。 */
+    private fun cleanupImported(path: String) {
+        viewModelScope.launch(Dispatchers.Default) { cleanupImportedNow(path) }
+    }
+
+    private fun cleanupImportedNow(path: String) {
+        val marker = "/imported/"
+        val idx = path.indexOf(marker)
+        if (idx < 0) return
+        val dir = path.substring(0, idx + marker.length) + path.substring(idx + marker.length).substringBefore('/')
+        runCatching { PlatformFs.deleteRecursive(dir) }
     }
 
     private fun newJobId(): String {
