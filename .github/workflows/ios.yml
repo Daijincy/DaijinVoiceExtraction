@@ -76,7 +76,8 @@ jobs:
           # 先产出 libnexio_native.a：:core 的 cinterop 与 :ui-shared 的编译并行，不能等 Gradle 里的 Rust 任务
           cargo build --release --manifest-path native/nexio-native/Cargo.toml --target aarch64-apple-ios
           ls -lh native/nexio-native/target/aarch64-apple-ios/release/libnexio_native.a
-          ./gradlew -Pnexio.ios=true -Dkotlin.daemon.jvmargs='-Xmx5g -XX:MaxMetaspaceSize=768m' :ui-shared:linkReleaseFrameworkIosArm64 --stacktrace
+          # release 的 K/N LTO 在 7GB macOS runner 上会 Java heap OOM；Debug framework 不做 LTO，内存可控、编译快
+          ./gradlew -Pnexio.ios=true -Dkotlin.daemon.jvmargs='-Xmx5g -XX:MaxMetaspaceSize=768m' :ui-shared:linkDebugFrameworkIosArm64 --stacktrace
 
       - name: Generate Xcode project
         run: cd iosApp && xcodegen generate
@@ -88,7 +89,7 @@ jobs:
             -project DaijinVoice.xcodeproj \
             -scheme DaijinVoice \
             -sdk iphoneos \
-            -configuration Release \
+            -configuration Debug \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
@@ -97,7 +98,7 @@ jobs:
               -project DaijinVoice.xcodeproj \
               -scheme DaijinVoice \
               -sdk iphoneos \
-              -configuration Release \
+              -configuration Debug \
               -derivedDataPath build \
               CODE_SIGNING_ALLOWED=NO \
               CODE_SIGNING_REQUIRED=NO \
@@ -107,7 +108,7 @@ jobs:
         run: |
           cd iosApp
           mkdir -p Payload
-          cp -R build/Build/Products/Release-iphoneos/DaijinVoice.app Payload/
+          cp -R build/Build/Products/Debug-iphoneos/DaijinVoice.app Payload/
           zip -qry DaijinVoice-unsigned.ipa Payload
           ls -lh DaijinVoice-unsigned.ipa
 
