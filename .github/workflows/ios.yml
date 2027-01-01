@@ -76,7 +76,7 @@ jobs:
           # 先产出 libnexio_native.a：:core 的 cinterop 与 :ui-shared 的编译并行，不能等 Gradle 里的 Rust 任务
           cargo build --release --manifest-path native/nexio-native/Cargo.toml --target aarch64-apple-ios
           ls -lh native/nexio-native/target/aarch64-apple-ios/release/libnexio_native.a
-          ./gradlew -Pnexio.ios=true :ui-shared:linkReleaseFrameworkIosArm64 --stacktrace
+          ./gradlew -Pnexio.ios=true -Dkotlin.daemon.jvmargs='-Xmx5g -XX:MaxMetaspaceSize=768m' :ui-shared:linkReleaseFrameworkIosArm64 --stacktrace
 
       - name: Generate Xcode project
         run: cd iosApp && xcodegen generate
