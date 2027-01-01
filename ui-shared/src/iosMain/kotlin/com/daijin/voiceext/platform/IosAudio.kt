@@ -9,7 +9,6 @@ import platform.AVFAudio.AVAudioPlayerDelegateProtocol
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSOperationQueue
 import platform.Foundation.NSURL
-import platform.Foundation.addObserverForName
 import platform.Foundation.removeObserver
 import platform.UIKit.UIApplicationDidEnterBackgroundNotification
 import platform.darwin.NSObject

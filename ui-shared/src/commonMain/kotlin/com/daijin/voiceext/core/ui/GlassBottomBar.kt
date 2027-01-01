@@ -1,6 +1,5 @@
 package com.daijin.voiceext.core.ui
 
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -56,7 +55,7 @@ fun DaijinGlassBottomBar(
 
 /** 底栏单个 Tab 的图标 + 文案（选中态加重）。 */
 @Composable
-private fun RowScope.BottomTabContent(label: String, icon: ImageVector, selected: Boolean) {
+private fun BottomTabContent(label: String, icon: ImageVector, selected: Boolean) {
     Icon(
         imageVector = icon,
         contentDescription = label,

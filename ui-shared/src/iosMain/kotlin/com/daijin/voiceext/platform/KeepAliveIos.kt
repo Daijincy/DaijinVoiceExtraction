@@ -1,5 +1,7 @@
 package com.daijin.voiceext.platform
 
+import kotlin.concurrent.Volatile
+
 /**
  * iOS 后台保活 / 进度外显：
  *  - ActivityKit 实时活动：锁屏与灵动岛实时显示分离进度/阶段/剩余时间（由 `DaijinKeepAliveBridge.swift` 实现）。

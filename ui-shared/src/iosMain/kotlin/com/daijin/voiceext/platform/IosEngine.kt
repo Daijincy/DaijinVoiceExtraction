@@ -2,6 +2,8 @@ package com.daijin.voiceext.platform
 
 import com.daijin.voiceext.core.engine.EngineConfig
 import com.daijin.voiceext.core.engine.SeparationEngine
+import com.daijin.voiceext.core.engine.SplitResult
+import kotlin.concurrent.Volatile
 import com.daijin.voiceext.core.model.ModelSpec
 import com.daijin.voiceext.core.model.SeparationJob
 import com.daijin.voiceext.core.model.StemKeys
@@ -133,7 +135,7 @@ class IosMdxEngine(
         outputDir: String,
         onProgress: (progress: Float, stage: String) -> Unit,
         onStats: (chunkDone: Int, chunkTotal: Int, etaSec: Float) -> Unit,
-    ): SplitResult = withContext(Dispatchers.IO) {
+    ): SplitResult = withContext(Dispatchers.Default) {
         val engine = DaijinIosNative.engine ?: error("iOS 推理桥未注册")
         activeJobId = job.id
         onProgress(0.02f, "准备音频")
@@ -203,7 +205,7 @@ actual fun createSeparationEngine(
 }
 
 actual suspend fun runModelProbe(model: ModelSpec, modelFile: String): ModelProbeResult =
-    withContext(Dispatchers.IO) {
+    withContext(Dispatchers.Default) {
         if (!PlatformFs.exists(modelFile)) {
             return@withContext ModelProbeResult(false, "权重文件不存在")
         }

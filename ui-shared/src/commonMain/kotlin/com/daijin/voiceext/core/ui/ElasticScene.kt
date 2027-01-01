@@ -20,10 +20,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.BlurredEdgeTreatment
+import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 
 /**
@@ -91,7 +92,7 @@ object ElasticTransitions {
                 initialScale = if (push) 1.08f else 0.94f,
             ) +
             slideInHorizontally(
-                animationSpec = Motion.elasticSpring<Int>(),
+                animationSpec = Motion.elasticSpring<IntOffset>(),
                 initialOffsetX = { if (push) it / 10 else -it / 10 },
             )
     }
@@ -104,7 +105,7 @@ object ElasticTransitions {
                 targetScale = if (push) 0.94f else 1.06f,
             ) +
             slideOutHorizontally(
-                animationSpec = Motion.elasticSpring<Int>(),
+                animationSpec = Motion.elasticSpring<IntOffset>(),
                 targetOffsetX = { if (push) -it / 14 else it / 14 },
             )
     }

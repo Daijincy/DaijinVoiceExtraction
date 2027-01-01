@@ -293,8 +293,8 @@ private fun rememberInfiniteFloat(min: Float, max: Float): androidx.compose.runt
     return transition.animateFloat(
         initialValue = min,
         targetValue = max,
-        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-            animationSpec = tween(2400, easing = Motion.standardEasing),
+        animation = androidx.compose.animation.core.infiniteRepeatable(
+            animation = tween(2400, easing = Motion.standardEasing),
             repeatMode = androidx.compose.animation.core.RepeatMode.Reverse,
         ),
         label = "breatheValue",

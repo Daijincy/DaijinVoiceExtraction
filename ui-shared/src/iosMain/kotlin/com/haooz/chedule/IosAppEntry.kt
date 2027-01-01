@@ -400,7 +400,6 @@ internal fun NexioIosRouteContent(router: AppRouter, route: AppRoute) {
         AppRoute.WebDavSettings -> WebDavSettingsRoute(
             router = router,
             backupFileController = backupFileController,
-            onHolidayDataChanged = onHolidayDataChanged,
         )
         // iOS 文件选择器（UIDocumentPicker）+ 三条口令导入
         // 口令取回与星链是纯 HTTP（共享 HttpService = NSURLSession），WakeUp 走无头

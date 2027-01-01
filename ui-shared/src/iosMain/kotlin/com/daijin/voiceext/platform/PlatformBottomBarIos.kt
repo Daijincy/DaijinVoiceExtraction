@@ -69,7 +69,8 @@ actual fun PlatformBottomBar(
             platform.UIKit.UITabBar().apply {
                 this.delegate = delegate
                 this.items = buildItems(tabs)
-                this.selectedItem = this.items?.getOrNull(selectedTab.coerceIn(0, tabs.lastIndex.coerceAtLeast(0)))
+                val items = (this.items as? List<*>)?.filterIsInstance<platform.UIKit.UITabBarItem>().orEmpty()
+                this.selectedItem = items.getOrNull(selectedTab.coerceIn(0, (items.size - 1).coerceAtLeast(0)))
                 this.tintColor = accent.toUIColor()
                 this.unselectedItemTintColor = inactive.toUIColor()
             }
@@ -80,13 +81,13 @@ actual fun PlatformBottomBar(
             .height(49.dp),
         update = { view ->
             if (view is platform.UIKit.UITabBar) {
-                val existing = view.items.orEmpty()
+                val existing = (view.items as? List<*>)?.filterIsInstance<platform.UIKit.UITabBarItem>().orEmpty()
                 val stale = existing.size != tabs.size ||
                     tabs.indices.any { existing[it].title != tabs[it].label }
                 if (stale) {
                     view.items = buildItems(tabs)
                 }
-                val items = view.items.orEmpty()
+                val items = (view.items as? List<*>)?.filterIsInstance<platform.UIKit.UITabBarItem>().orEmpty()
                 if (items.isNotEmpty()) {
                     val target = items[selectedTab.coerceIn(0, items.lastIndex)]
                     if (view.selectedItem !== target) view.selectedItem = target

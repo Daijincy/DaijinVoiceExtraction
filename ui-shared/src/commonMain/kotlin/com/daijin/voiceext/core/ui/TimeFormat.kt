@@ -10,7 +10,7 @@ fun formatShortDateTime(ms: Long): String {
     val dt = runCatching {
         Instant.fromEpochMilliseconds(ms).toLocalDateTime(TimeZone.currentSystemDefault())
     }.getOrNull() ?: return ""
-    val month = dt.month.number.toString().padStart(2, '0')
+    val month = (dt.month.ordinal + 1).toString().padStart(2, '0')
     val day = dt.day.toString().padStart(2, '0')
     val hour = dt.hour.toString().padStart(2, '0')
     val minute = dt.minute.toString().padStart(2, '0')

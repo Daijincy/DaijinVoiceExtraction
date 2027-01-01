@@ -180,7 +180,7 @@ fun MainShell(viewModel: MainViewModel = viewModel { MainViewModel() }) {
                             if (reduceMotion) {
                                 fadeIn(tween(0)) togetherWith fadeOut(tween(0))
                             } else {
-                                val spec = Motion.elasticSpring<Int>()
+                                val spec = Motion.elasticSpring<androidx.compose.ui.unit.IntOffset>()
                                 (slideInHorizontally(spec) { if (push) it / 10 else -it / 10 } +
                                     fadeIn(tween(Motion.STANDARD_MS, easing = Motion.standardEasing))) togetherWith
                                     (slideOutHorizontally(spec) { if (push) -it / 12 else it / 12 } +

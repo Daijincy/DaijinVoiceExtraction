@@ -49,7 +49,7 @@ actual object ModelFiles {
     }
 
     actual suspend fun download(spec: ModelSpec, onProgress: (Float, String) -> Unit): String? =
-        withContext(Dispatchers.IO) {
+        withContext(Dispatchers.Default) {
             val coreMl = spec.coreMl ?: return@withContext "该模型没有 Core ML 权重"
             val downloader = DaijinIosNative.downloader
                 ?: return@withContext "下载桥未注册（Swift 侧未注入 DaijinDownloadBridge）"

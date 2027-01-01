@@ -58,7 +58,7 @@ class MainViewModel : ViewModel() {
 
     private val runningJobs = mutableMapOf<String, Job>()
     private val runningEngines = mutableMapOf<String, SeparationEngine>()
-    private val deleteTimers = mutableMapOf<String, Job>()
+    private val deleteTimers = mutableMapOf<String, SeparationJob>()
 
     /**
      * 显式队列：Core ML / ONNX 重任务同一时刻只跑一个；QUEUED 任务按 queueOrder 顺序调度，
@@ -534,7 +534,7 @@ class MainViewModel : ViewModel() {
         val job = repository.jobs.value.firstOrNull { it.id == jobId } ?: return
         val stems = job.stems
         if (stems.isEmpty()) return
-        val out = runCatching { withContext(Dispatchers.IO) { writeAutoExport(job, stems, s) } }.getOrDefault(false)
+        val out = runCatching { withContext(Dispatchers.Default) { writeAutoExport(job, stems, s) } }.getOrDefault(false)
         if (out) {
             notify("已自动导出到「${PlatformAutoExport.folderName()}」")
         } else {
@@ -585,7 +585,7 @@ class MainViewModel : ViewModel() {
 
     fun pickExportFolder() {
         viewModelScope.launch {
-            val ok = withContext(Dispatchers.IO) {
+            val ok = withContext(Dispatchers.Default) {
                 runCatching { PlatformAutoExport.pickFolder() }.getOrDefault(false)
             }
             if (ok) {
