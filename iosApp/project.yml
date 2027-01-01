@@ -69,6 +69,8 @@ targets:
           - "-lnexio_native"
           - "-lsqlite3"
           - "-ObjC"
+          - "-Wl,-U,_OBJC_CLASS_$_UICornerConfiguration"
+          - "-Wl,-U,_OBJC_CLASS_$_UICornerRadius"
         OTHER_LINKER_FLAGS: "$(inherited) -ObjC"
         SWIFT_OBJC_BRIDGING_HEADER: ""
         GENERATE_INFOPLIST_FILE: NO
