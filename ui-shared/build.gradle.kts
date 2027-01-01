@@ -21,9 +21,18 @@ val enableIos = (project.findProperty("nexio.ios") as? String)?.toBoolean() ?: f
 // ── Rust 像素算子（iOS） ────────────────────────────────────────────────────
 
 val rustCrateDir = rootProject.layout.projectDirectory.dir("native/nexio-native")
+fun cargoOnPath(): File? = System.getenv("PATH")
+    ?.split(File.pathSeparator)
+    ?.asSequence()
+    ?.map { File(it, "cargo") }
+    ?.firstOrNull { it.canExecute() }
+
 val rustCargoBinary: String? = sequenceOf(
+    // CI runner（macOS）上 cargo 实际位于 ~/.rustup/toolchains/<triple>/bin，经 PATH 提供
+    cargoOnPath(),
     System.getenv("CARGO_HOME")?.let { File(it, "bin/cargo") },
     File(System.getProperty("user.home"), ".cargo/bin/cargo"),
+    File(System.getProperty("user.home"), ".rustup/toolchains/stable-aarch64-apple-darwin/bin/cargo"),
 ).filterNotNull().firstOrNull { it.canExecute() }?.absolutePath
 
 val rustIosTargets = mapOf(
