@@ -25,7 +25,14 @@ struct DaijinApp: App {
 /// 托管 Compose Multiplatform 根控制器（`DaijinRoot`：OOBE + MainShell）。
 private struct ComposeHostView: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIViewController {
-        DaijinRootKt.mainViewController()
+        let controller = DaijinRootKt.mainViewController()
+        // 与启动屏（UILaunchScreen → LaunchBackground）同色：冷启动到首帧 Compose 之间不闪白/闪黑
+        controller.view.backgroundColor = UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? UIColor(red: 0, green: 0, blue: 0, alpha: 1)
+                : UIColor(red: 0xF7 / 255.0, green: 0xF7 / 255.0, blue: 0xF7 / 255.0, alpha: 1)
+        }
+        return controller
     }
 
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}

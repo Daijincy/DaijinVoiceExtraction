@@ -36,6 +36,9 @@ import platform.UIKit.UIViewController
  */
 @Composable
 fun DaijinRoot() {
+    // 对齐 Android MainActivity.onCreate 开头的 PrivacyConsent.refresh()：
+    // 先同步从本地读出同意状态，否则每次冷启动都会被误判为「未同意」而重走 OOBE
+    PrivacyConsent.refresh()
     CourseScheduleTheme {
         val privacyAgreed by PrivacyConsent.consented.collectAsState()
         var showOnboarding by remember { mutableStateOf(!privacyAgreed) }

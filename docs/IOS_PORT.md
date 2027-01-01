@@ -35,6 +35,17 @@ iosApp/                                                 ← Swift 宿主（Xcode
 
 其余（OOBE、主题/材质/语言、液态玻璃底栏、任务进度 ETA、重命名、导出另存、历史、缓存清理、崩溃日志查看）逐行复用同一份 compose 代码。
 
+## 启动流程 / OOBE 动效
+
+与 Android `MainActivity.setContent` 逐行对应（`iosMain/.../ios/DaijinRoot.kt`）：
+
+1. `PrivacyConsent.refresh()` 先同步读出同意状态（否则每次冷启动都会被误判未同意、重走 OOBE）。
+2. 未同意 → 原版 **OOBE**：`OnboardingFlow`（HyperOS 激活动画 / 欢迎与语言选择 / 隐私协议 / 基础设置 / 完成页模糊收缩），与 Android 是同一份 commonMain Compose 代码，iOS 上原样运行（柔光玻璃背影加速由 `bootstrapDaijinIos` 注入 Rust `NexioNative.buildPyramid`）。
+3. 进入主界面：`mainEnterScale` 1.36 → 1（`OOBE_HOME_ENTER_MILLIS` + `OobeHomeSpringEasing`），`mainEnterAlpha` 0 → 1（`OOBE_HOME_FADE_MILLIS`，延迟 `OOBE_HOME_FADE_DELAY_MILLIS`，`OobeSinOutEasing`）；`onReachedFinishPage` 后等两帧 + 200ms 置 `mainContentLoaded`，完成后页才显示「开始使用」，形变承接与 Android 完全同参。
+4. 启动屏：`UILaunchScreen.UIColorName = LaunchBackground`（Assets.xcassets 内：浅色 #F7F7F7 / 深色 #000000，对应 Android `windowBackground=@color/launch_background`），Swift 宿主视图底色同色，冷启动到首帧 Compose 不闪屏。
+
+Android 专有、iOS 不适用而未移植的只有多窗口小窗态（`onMultiWindowModeChanged` / isInFreeformWindow）与 `setTaskExcludedFromRecents`。
+
 ## 构建
 
 前置：macOS + Xcode（iOS 17+ SDK）、JDK 21/25、Rust（`rustup target add aarch64-apple-ios aarch64-apple-ios-sim`）、`brew install xcodegen`。

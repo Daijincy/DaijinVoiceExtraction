@@ -33,7 +33,8 @@ targets:
         CFBundleVersion: "1"
         CFBundleDevelopmentRegion: zh_CN
         CFBundleLocalizations: [zh-Hans, zh-Hant, en, ja]
-        UILaunchScreen: {}
+        UILaunchScreen:
+          UIColorName: LaunchBackground
         UIRequiresFullScreen: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
