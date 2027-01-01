@@ -134,10 +134,6 @@ dependencies {
     implementation(libs.gson)
 
     // ── Daijin 人声分离后端 ──
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.19.2")
-    implementation("androidx.compose.material:material-icons-extended")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 
     // 内置 baseline profile，降低首开 JIT 抖动
     implementation(libs.androidx.profileinstaller)

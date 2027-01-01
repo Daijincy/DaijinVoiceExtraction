@@ -130,6 +130,16 @@ kotlin {
             }
             implementation(libs.jetbrains.lifecycle.viewmodel)
             implementation(libs.jetbrains.lifecycle.viewmodel.compose)
+            // collectAsStateWithLifecycle（Daijin 人声分离壳）
+            implementation(libs.jetbrains.lifecycle.runtime.compose)
+            // 底栏/业务图标（GraphicEq / Storage / History …）
+            implementation(compose.materialIconsExtended)
+        }
+
+        // 人声分离引擎（Android 专用；iOS 走原生 Core ML，不需要 onnxruntime）
+        androidMain.dependencies {
+            implementation("com.microsoft.onnxruntime:onnxruntime-android:1.19.2")
+            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
         }
     }
 }

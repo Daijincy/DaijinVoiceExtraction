@@ -36,6 +36,14 @@ Daijin 人声分离（DaijinVoiceExtraction）是一款**离线**人声分离 Ap
 - **原版级 UI**：HyperOS 风格 OOBE 引导（语言 / 隐私协议 / 基础设置 / 完成）、真折射液态玻璃底栏、深浅色主题、平板限宽自适应、五语言（简中 / 繁中 TW / 繁中 HK / 日语 / 英语）。
 - **崩溃可追溯**：全局崩溃捕获落盘，设置页查看 / 复制 / 清除，反馈问题有据可查。
 
+## iOS 版
+
+同一个仓库里还有 **iOS 版**（`iosApp/`）：用 Compose Multiplatform 复用同一份 UI 与业务代码（`ui-shared/src/commonMain/.../com/daijin/voiceext`），引擎换成原生 **Core ML**（Swift 桥 + vendored [aduoer-uvr](https://github.com/YangZxi/aduoer-uvr)），目前支持 UVR-MDX-NET Inst HQ 3 两轨（人声 / 伴奏，16-bit PCM WAV）。
+
+- 详细差异与构建步骤见 [`docs/IOS_PORT.md`](docs/IOS_PORT.md)
+- 云端构建：`.github/workflows/ios.yml`（macOS runner + XcodeGen，产出未签名 IPA）
+- 需要 macOS + Xcode（iOS 17+ SDK）、JDK 21/25、Rust（`aarch64-apple-ios` 目标）、`xcodegen`
+
 ## 隐私承诺
 
 - 不收集任何个人信息，无账号、无统计、无广告 SDK。

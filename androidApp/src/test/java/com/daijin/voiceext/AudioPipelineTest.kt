@@ -38,7 +38,7 @@ class AudioPipelineTest {
         val clip = PcmClip(floatArrayOf(0f, 0.5f, -0.5f, 1f, -1f, 0.25f), 44100, 2)
         val file = File.createTempFile("test", ".wav")
         try {
-            WavWriter.write(file, clip)
+            WavWriter.write(file.absolutePath, clip)
             RandomAccessFile(file, "r").use { raf ->
                 val bytes = ByteArray(file.length().toInt())
                 raf.readFully(bytes)

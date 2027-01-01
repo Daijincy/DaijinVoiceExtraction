@@ -1,7 +1,8 @@
 package com.haooz.chedule
 
 import android.app.Application
-import com.daijin.voiceext.core.CrashGuard
+import com.daijin.voiceext.platform.CrashGuard
+import com.daijin.voiceext.platform.DaijinAndroid
 import com.haooz.chedule.data.AndroidWallpaperBackend
 import com.haooz.chedule.data.ScheduleAppearance
 import com.haooz.chedule.data.WallpaperStore
@@ -27,7 +28,9 @@ class DaijinApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        CrashGuard.install(this)
+        // 必须先于一切 ui-shared Android actual（它们从 DaijinAndroid 取 Application）
+        DaijinAndroid.init(this)
+        CrashGuard.install()
         initDeviceIdentity(this)
         AndroidSqlStorage.init(this)
         AppStorage.init { name -> AndroidSqlStorage.store(name) }

@@ -1,0 +1,160 @@
+package com.daijin.voiceext.platform
+
+import androidx.compose.runtime.Composable
+import com.daijin.voiceext.core.audio.PcmClip
+import com.daijin.voiceext.core.engine.EngineConfig
+import com.daijin.voiceext.core.engine.SeparationEngine
+import com.daijin.voiceext.core.model.ModelSpec
+
+/**
+ * 跨平台层（commonMain 声明，androidMain / iosMain 各自实现）。
+ *
+ * 约定：路径一律用字符串（Android 侧可能是 content:// uri 或文件路径，iOS 侧是沙盒内文件路径）。
+ */
+
+/** 用户选中的文件（已拷入应用沙盒，可直接握手路径）。 */
+data class PickedFile(
+    val path: String,
+    val displayName: String,
+    val sizeBytes: Long,
+)
+
+/** HTTP 探测结果（下载前的源体检）。 */
+class HttpProbe(
+    val ok: Boolean,
+    val status: Int = 0,
+    val contentType: String = "",
+    val contentLength: Long = 0L,
+    val acceptsRanges: Boolean = false,
+    val error: String? = null,
+)
+
+// ── 设备与系统 ────────────────────────────────────────────────────────────
+
+expect object PlatformInfo {
+    fun appVersionName(): String
+    fun openUrl(url: String)
+    fun copyToClipboard(text: String)
+    /** 崩溃日志里的设备摘要（机型 / 系统 / 内存）。 */
+    fun deviceSummary(): String
+}
+
+expect object PlatformClock {
+    fun nowMillis(): Long
+    /** 单调时钟（毫秒），用于 ETA 计算。 */
+    fun elapsedRealtimeMs(): Long
+}
+
+expect object PlatformPaths {
+    fun filesDir(): String
+    fun cacheDir(): String
+    fun tempDir(): String
+}
+
+/** 文件系统最小封装（java.io / NSFileManager）。 */
+expect object PlatformFs {
+    fun exists(path: String): Boolean
+    fun size(path: String): Long
+    fun mkdirs(path: String)
+    fun readText(path: String): String?
+    fun writeText(path: String, text: String): Boolean
+    fun writeBytes(path: String, bytes: ByteArray): Boolean
+    fun readFile(path: String): ByteArray?
+    fun readHead(path: String, count: Int): ByteArray
+    fun delete(path: String): Boolean
+    fun deleteRecursive(path: String)
+    fun rename(from: String, to: String): Boolean
+    /** 目录下的直接子项名称（不存在返回空表）。 */
+    fun list(path: String): List<String>
+    fun copy(from: String, to: String): Boolean
+}
+
+expect fun sha256OfFile(path: String): String
+
+expect fun cpuCount(): Int
+
+// ── 模型权重布局 / 下载 / 导入 ────────────────────────────────────────────
+
+/**
+ * 权重在磁盘上的形态各平台不同：
+ *  - Android：单个 `<id>.onnx`（ONNX Runtime）
+ *  - iOS：`<id>/<Package>.mlpackage` 目录（Core ML，原生推理）
+ */
+expect object ModelFiles {
+    fun pathOf(spec: ModelSpec): String
+    fun isInstalled(spec: ModelSpec): Boolean
+    /** 本地权重完整性检查；返回 null 表示正常（或不存在）。 */
+    fun checkLocal(spec: ModelSpec): String?
+    fun sizeMb(spec: ModelSpec): Int
+    /** 下载并校验权重；返回 null 表示成功，否则为可展示错误。回调 (进度, 源名)。 */
+    suspend fun download(spec: ModelSpec, onProgress: (Float, String) -> Unit): String?
+    /** 导入用户自备权重（已拷入沙盒的文件）；返回 null 表示成功。 */
+    suspend fun importFile(spec: ModelSpec, file: PickedFile): String?
+    fun remove(spec: ModelSpec)
+}
+
+// ── 音频 ────────────────────────────────────────────────────────────────
+
+data class DecodedAudio(
+    val clip: PcmClip,
+    val durationSec: Float,
+)
+
+expect object PlatformAudio {
+    /** 读取时长（秒）；失败返回 0。 */
+    suspend fun durationSec(path: String): Float
+    /** 解码为交错 float PCM（Android 用 MediaCodec；iOS 引擎自带解码，不走这里）。 */
+    suspend fun decode(path: String): DecodedAudio
+}
+
+/** 极简播放器（MediaPlayer / AVAudioPlayer）。 */
+expect class PlatformPlayer() {
+    fun load(path: String): Boolean
+    fun play()
+    fun pause()
+    fun stop()
+    fun release()
+    fun seekTo(ms: Int)
+    var onCompletion: (() -> Unit)?
+}
+
+// ── 崩溃日志 ─────────────────────────────────────────────────────────────
+
+expect object CrashGuard {
+    fun install()
+    fun lastCrash(): String?
+    fun clear()
+}
+
+// ── 引擎 ────────────────────────────────────────────────────────────────
+
+expect fun createSeparationEngine(
+    model: ModelSpec,
+    modelFile: String,
+    config: EngineConfig,
+): SeparationEngine
+
+class ModelProbeResult(
+    val ok: Boolean,
+    val message: String,
+    val inputShape: String = "",
+    val outputShape: String = "",
+    val elapsedMs: Long = 0L,
+)
+
+/** 模型单独检验里的「真加载 + 一次 dummy 推理」（Android: ORT；iOS: Core ML）。 */
+expect suspend fun runModelProbe(model: ModelSpec, modelFile: String): ModelProbeResult
+
+// ── Compose 文档选择 / 导出（SAF / UIDocumentPicker）─────────────────────────
+
+/** 导入音频或视频；返回 null 表示用户取消。 */
+@Composable
+expect fun rememberAudioPicker(onPicked: (PickedFile?) -> Unit): () -> Unit
+
+/** 导入模型权重文件；返回 null 表示用户取消。 */
+@Composable
+expect fun rememberModelImporter(onPicked: (PickedFile?) -> Unit): () -> Unit
+
+/** 导出分轨：返回 (源文件路径, 建议文件名) -> Unit 的触发函数。 */
+@Composable
+expect fun rememberStemExporter(onDone: (Boolean) -> Unit): (String, String) -> Unit

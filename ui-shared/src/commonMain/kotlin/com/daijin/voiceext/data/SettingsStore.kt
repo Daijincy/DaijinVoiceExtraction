@@ -1,0 +1,95 @@
+package com.daijin.voiceext.data
+
+import com.haooz.chedule.data.storage.AppStorage
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/** 应用设置（跨平台键值存储：壳子 AppStorage，Android = SQLite / iOS = SQLite）。 */
+data class AppSettings(
+    /** 0 跟随系统 / 1 浅色 / 2 深色 */
+    val themeMode: Int = 0,
+    val haptic: Boolean = true,
+    /** 0 自动 / 2~4 手动 */
+    val threads: Int = 0,
+    /** 0 紧凑(0.125) / 1 均衡(0.25) / 2 宽松(0.5) */
+    val overlapLevel: Int = 0,
+    val onboarded: Boolean = false,
+    /** 下载/导入后是否自动校验权重完整 */
+    val autoVerify: Boolean = true,
+    /** 底栏与卡片是否启用实时模糊玻璃 */
+    val glassOn: Boolean = true,
+) {
+    val overlapFraction: Float
+        get() = when (overlapLevel) {
+            0 -> 0.125f
+            2 -> 0.5f
+            else -> 0.25f
+        }
+}
+
+class SettingsStore {
+
+    private val prefs = AppStorage.store("daijin_settings")
+    private val appPrefs = AppStorage.store("app_preferences")
+    private val themePrefs = AppStorage.store("app_theme_prefs")
+
+    private val _settings = MutableStateFlow(
+        AppSettings(
+            themeMode = prefs.getInt("theme", 0),
+            haptic = prefs.getBoolean("haptic", true),
+            threads = prefs.getInt("threads", 0),
+            overlapLevel = prefs.getInt("overlap", 0),
+            onboarded = prefs.getBoolean("onboarded", false),
+            autoVerify = appPrefs.getBoolean("auto_verify_model", true),
+            glassOn = prefs.getBoolean("glass_on", true),
+        ),
+    )
+    val settings: StateFlow<AppSettings> = _settings.asStateFlow()
+
+    fun setOnboarded() {
+        prefs.edit { putBoolean("onboarded", true) }
+        _settings.value = _settings.value.copy(onboarded = true)
+    }
+
+    fun setTheme(mode: Int) {
+        prefs.edit { putInt("theme", mode) }
+        // 壳子主题读 AppStorage，同步写一份才能即时生效
+        themePrefs.edit {
+            putString(
+                "theme_mode",
+                when (mode) {
+                    1 -> "light"
+                    2 -> "dark"
+                    else -> "system"
+                },
+            )
+        }
+        _settings.value = _settings.value.copy(themeMode = mode)
+    }
+
+    fun setAutoVerify(enabled: Boolean) {
+        appPrefs.edit { putBoolean("auto_verify_model", enabled) }
+        _settings.value = _settings.value.copy(autoVerify = enabled)
+    }
+
+    fun setGlassOn(enabled: Boolean) {
+        prefs.edit { putBoolean("glass_on", enabled) }
+        _settings.value = _settings.value.copy(glassOn = enabled)
+    }
+
+    fun setHaptic(enabled: Boolean) {
+        prefs.edit { putBoolean("haptic", enabled) }
+        _settings.value = _settings.value.copy(haptic = enabled)
+    }
+
+    fun setThreads(n: Int) {
+        prefs.edit { putInt("threads", n) }
+        _settings.value = _settings.value.copy(threads = n)
+    }
+
+    fun setOverlap(level: Int) {
+        prefs.edit { putInt("overlap", level) }
+        _settings.value = _settings.value.copy(overlapLevel = level)
+    }
+}
