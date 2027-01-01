@@ -100,11 +100,12 @@ actual fun PlatformBottomBar(
     )
 }
 
-/** iOS 26 起才有系统级 Liquid Glass tab bar 样式；17/18 回退 Compose 玻璃底栏。 */
-private fun supportsNativeTabBar(): Boolean {
-    val major = UIDevice.currentDevice.systemVersion.substringBefore('.').toIntOrNull() ?: 0
-    return major >= 26
-}
+/**
+ * iOS 26+ 的裸 UITabBar 通过 UIKitView 嵌入 Compose 时，在 iOS 27 上会出现底栏被裁切/黑边
+ * （系统 Liquid Glass tab bar 需要 UITabBarController 容器才能正确布局）。这里回退到
+ * DaijinGlassBottomBar 自绘玻璃底栏，避免底栏图标被裁切。
+ */
+private fun supportsNativeTabBar(): Boolean = false
 
 private fun buildItems(tabs: List<BottomTabItem>): List<platform.UIKit.UITabBarItem> =
     tabs.mapIndexed { index, tab ->

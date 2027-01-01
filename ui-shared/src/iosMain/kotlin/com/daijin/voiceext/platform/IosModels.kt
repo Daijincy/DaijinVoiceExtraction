@@ -15,6 +15,28 @@ import kotlinx.coroutines.withContext
  */
 actual object ModelFiles {
 
+    /**
+     * 国内 gh-proxy 加速源（按顺序逐个尝试，全部失败再回退 GitHub 官方直链）。
+     * `https://github.com/...` 类地址会拼成 `<proxy><原始URL>`；代理返回的仍是原文件内容，
+     * 因此后续的大小 + SHA256 校验保持不变。
+     */
+    private val GH_PROXIES: List<Pair<String, String>> = listOf(
+        "gh-proxy.com" to "https://gh-proxy.com/",
+        "ghproxy.net" to "https://ghproxy.net/",
+        "ghfast.top" to "https://ghfast.top/",
+        "github.moeyy.xyz" to "https://github.moeyy.xyz/",
+        "gh.llkk.cc" to "https://gh.llkk.cc/",
+    )
+
+    private fun proxyCandidates(url: String): List<Pair<String, String>> {
+        val isGithub = url.startsWith("https://github.com/") ||
+            url.startsWith("https://raw.githubusercontent.com/") ||
+            url.startsWith("https://release-assets.githubusercontent.com/")
+        if (!isGithub) return listOf("直连" to url)
+        val viaProxies = GH_PROXIES.map { (name, prefix) -> name to (prefix + url) }
+        return viaProxies + listOf("直连" to url)
+    }
+
     private fun pkgDir(spec: ModelSpec): String = PlatformPaths.filesDir() + "/models/" + spec.id
 
     actual fun pathOf(spec: ModelSpec): String {
@@ -59,47 +81,49 @@ actual object ModelFiles {
             var done = 0L
             val throttled = ProgressThrottle { bytes, len ->
                 val frac = ((done + bytes).toFloat() / total).coerceIn(0f, 1f)
-                onProgress(frac, "aduoer-uvr")
+                onProgress(frac, "gh-proxy")
             }
             for (asset in coreMl.assets) {
                 val dest = tmpRoot + "/" + asset.path
                 PlatformFs.mkdirs(dest.substringBeforeLast('/', tmpRoot))
-                var attempt = 0
                 var lastError = ""
                 var ok = false
-                while (attempt < 3 && !ok) {
-                    if (attempt > 0) delay(800L * attempt)
-                    throttled.reset()
-                    val err = downloader.download(
-                        url = asset.url,
-                        destPath = dest,
-                        listener = object : DaijinDownloadListener {
-                            override fun onProgress(bytes: Long, total: Long) {
-                                throttled.report(bytes)
-                            }
-                        },
-                    )
-                    if (err.isNotEmpty()) {
-                        lastError = err
-                        attempt++
-                        continue
+                // 第一轮按 gh-proxy 国内加速源逐个尝试，最后一个是 GitHub 直链；整轮都失败再重试一轮。
+                for (round in 0 until 2) {
+                    if (round > 0) delay(600L)
+                    for ((mirrorName, candidateUrl) in proxyCandidates(asset.url)) {
+                        throttled.reset()
+                        val err = downloader.download(
+                            url = candidateUrl,
+                            destPath = dest,
+                            listener = object : DaijinDownloadListener {
+                                override fun onProgress(bytes: Long, total: Long) {
+                                    throttled.report(bytes)
+                                }
+                            },
+                        )
+                        if (err.isNotEmpty()) {
+                            lastError = "$mirrorName：$err"
+                            PlatformFs.delete(dest)
+                            continue
+                        }
+                        // 大小 + SHA 校验
+                        val size = PlatformFs.size(dest)
+                        if (size != asset.bytes) {
+                            lastError = "$mirrorName：文件大小不符（${asset.path}：$size/${asset.bytes}）"
+                            PlatformFs.delete(dest)
+                            continue
+                        }
+                        val sha = sha256OfFile(dest)
+                        if (!sha.equals(asset.sha256, ignoreCase = true)) {
+                            lastError = "$mirrorName：SHA256 不符（${asset.path}）"
+                            PlatformFs.delete(dest)
+                            continue
+                        }
+                        ok = true
+                        break
                     }
-                    // 大小 + SHA 校验
-                    val size = PlatformFs.size(dest)
-                    if (size != asset.bytes) {
-                        lastError = "文件大小不符（${asset.path}：$size/${asset.bytes}）"
-                        PlatformFs.delete(dest)
-                        attempt++
-                        continue
-                    }
-                    val sha = sha256OfFile(dest)
-                    if (!sha.equals(asset.sha256, ignoreCase = true)) {
-                        lastError = "SHA256 不符（${asset.path}）"
-                        PlatformFs.delete(dest)
-                        attempt++
-                        continue
-                    }
-                    ok = true
+                    if (ok) break
                 }
                 if (!ok) {
                     PlatformFs.deleteRecursive(tmpRoot)
@@ -107,7 +131,7 @@ actual object ModelFiles {
                 }
                 done += asset.bytes
                 throttled.reset()
-                onProgress((done.toFloat() / total).coerceIn(0f, 1f), "aduoer-uvr")
+                onProgress((done.toFloat() / total).coerceIn(0f, 1f), "gh-proxy")
             }
             // 原子替换（带备份回滚）：旧目录先改名成 .bak，临时目录转正；失败则把旧目录恢复回来。
             val finalRoot = pkgDir(spec)
@@ -126,7 +150,7 @@ actual object ModelFiles {
             }
             PlatformFs.deleteRecursive(backupRoot)
             runCatching { DaijinIosNative.engine?.clearCompiledModels() }
-            onProgress(1f, "aduoer-uvr")
+            onProgress(1f, "gh-proxy")
             null
         }
 

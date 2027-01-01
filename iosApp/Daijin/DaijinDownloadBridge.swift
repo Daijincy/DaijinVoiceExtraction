@@ -52,17 +52,19 @@ private final class DownloadJob: NSObject, URLSessionDownloadDelegate {
     }
 
     func run() -> String {
-        let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = 120
-        config.timeoutIntervalForResource = 300
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 30
+        config.timeoutIntervalForResource = 1800
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.httpAdditionalHeaders = ["User-Agent": "DaijinVoice/1.0", "Accept": "*/*"]
         let queue = OperationQueue()
         queue.maxConcurrentOperationCount = 1
         let s = URLSession(configuration: config, delegate: self, delegateQueue: queue)
         lock.lock()
         session = s
         lock.unlock()
-        let t = s.downloadTask(with: url)
+        let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+        let t = s.downloadTask(with: request)
         lock.lock()
         task = t
         lock.unlock()
