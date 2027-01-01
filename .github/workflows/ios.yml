@@ -73,8 +73,10 @@ jobs:
       # 先单独编一次 framework 与 Rust 静态库，避免 Xcode 脚本阶段首次编译超时/日志被吞
       - name: Build Kotlin framework + Rust static lib
         run: |
-          ./gradlew -Pnexio.ios=true :ui-shared:linkReleaseFrameworkIosArm64 --stacktrace
+          # 先产出 libnexio_native.a：:core 的 cinterop 与 :ui-shared 的编译并行，不能等 Gradle 里的 Rust 任务
           cargo build --release --manifest-path native/nexio-native/Cargo.toml --target aarch64-apple-ios
+          ls -lh native/nexio-native/target/aarch64-apple-ios/release/libnexio_native.a
+          ./gradlew -Pnexio.ios=true :ui-shared:linkReleaseFrameworkIosArm64 --stacktrace
 
       - name: Generate Xcode project
         run: cd iosApp && xcodegen generate
