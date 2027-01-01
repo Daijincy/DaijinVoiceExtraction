@@ -94,9 +94,6 @@ actual fun PlatformBottomBar(
                 }
                 view.tintColor = accent.toUIColor()
                 view.unselectedItemTintColor = inactive.toUIColor()
-                items.forEachIndexed { index, item ->
-                    item.accessibilityLabel = tabs.getOrNull(index)?.label
-                }
             }
         },
         properties = UIKitInteropProperties(isNativeAccessibilityEnabled = true),
