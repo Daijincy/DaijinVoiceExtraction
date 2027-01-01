@@ -144,3 +144,16 @@ CI：push 到 `main` 或 `ios-port` 会触发 `.github/workflows/ios.yml`，产�
 6. **隐私模式**：iOS 设置新增隐私开关；开启后后台保活 / 灵动岛 / 本地通知的标题固定为「正在处理音频」，副标题与结束文案不露文件名。
 7. **视频抽音轨回退**：Swift `run()` 中新增 `extractAudioIfVideo`，mp4/mov/m4v 等先用 `AVAssetExportSession(AppleM4A)` 抽成 `extracted.m4a` 再进统一裁剪/解码链路；无音轨视频直接报错。
 8. **Linux 侧未实现或需服务端/签名的项**（如实说明）：Live Activity 远程推送（`.token` + 服务端）、锁屏/桌面小组件（需 App Group）、chunk 级断点续跑、外接/桌面协同、多语言 OOBE 分文件——本轮未做，留待后续。
+
+## 云端构建首次真实出包（2027-01-01，run 53167187360，commit 1ee833a）
+
+在修掉 CI 吞错管道后共定位并修复 3 个问题，最终 `BUILD SUCCEEDED` 并产出可用的未签名 IPA（38 MB，非空壳）：
+
+1. `iosApp/DaijinLiveActivity/DaijinLiveActivityWidget.swift`：`dynamicIsland` 闭包多语句需显式 `return DynamicIsland { ... }`。
+2. `iosApp/Daijin/DaijinAutoExportBridge.swift`：`presentViewController(_:animated:completion:)` 改为 `present(_:animated:completion:)`。
+3. 链接阶段（`iosApp/project.yml`）：
+   - 补 `-lsqlite3`（Kotlin 侧 sqliter 驱动依赖 `sqlite3_*` 符号）。
+   - 弱导入 iOS 26 新增的 `UICornerConfiguration` / `UICornerRadius`：`-Wl,-U,_OBJC_CLASS_$_UICornerConfiguration -Wl,-U,_OBJC_CLASS_$_UICornerRadius`（runner 上仅有 Xcode 16.x / iOS 18.5 SDK，Kotlin 2.4 + Compose 1.12 平台库按 iOS 26 SDK 引用这两个类；弱链接后在 iOS 17/18 上按 Compose 内部可用性检查走旧路径）。
+4. `.github/workflows/ios.yml`：`xcodebuild` 不再经 `xcbeautify` 管道吞掉失败（`set -o pipefail` 并全量输出日志、上传 `xcodebuild-log` 工件）；新增「Select latest Xcode」步骤。
+
+验证结果（run 53167187360）：`** BUILD SUCCEEDED **`；IPA 解包后 `Payload/DaijinVoice.app` 约 141 MB（含 138 MB `DaijinVoice.debug.dylib`、`PlugIns/DaijinLiveActivity.appex`），`Info.plist` 含 `NSSupportsLiveActivities=true`、`UIBackgroundModes=[audio]`、URL Scheme `daijinvoice`，`MinimumOSVersion=17.0`，arm64 Mach-O。当前 CI 产物为 **Debug 配置、未签名**，装入真机前需自行用证书签名（或用 AltStore/侧载工具重签）。
