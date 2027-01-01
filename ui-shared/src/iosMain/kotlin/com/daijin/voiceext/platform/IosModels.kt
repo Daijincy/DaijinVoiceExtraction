@@ -109,14 +109,22 @@ actual object ModelFiles {
                 throttled.reset()
                 onProgress((done.toFloat() / total).coerceIn(0f, 1f), "aduoer-uvr")
             }
-            // 原子替换：先删旧目录，再把临时目录改名就位
+            // 原子替换（带备份回滚）：旧目录先改名成 .bak，临时目录转正；失败则把旧目录恢复回来。
             val finalRoot = pkgDir(spec)
-            PlatformFs.deleteRecursive(finalRoot)
+            val backupRoot = finalRoot + ".bak"
+            PlatformFs.deleteRecursive(backupRoot)
             PlatformFs.mkdirs(finalRoot.substringBeforeLast('/', ""))
+            val hadOld = PlatformFs.exists(finalRoot)
+            if (hadOld && !PlatformFs.rename(finalRoot, backupRoot)) {
+                PlatformFs.deleteRecursive(tmpRoot)
+                return@withContext "写入失败：无法替换旧权重，请检查存储空间"
+            }
             if (!PlatformFs.rename(tmpRoot, finalRoot)) {
                 PlatformFs.deleteRecursive(tmpRoot)
+                if (hadOld) PlatformFs.rename(backupRoot, finalRoot)
                 return@withContext "写入失败，请检查存储空间"
             }
+            PlatformFs.deleteRecursive(backupRoot)
             runCatching { DaijinIosNative.engine?.clearCompiledModels() }
             onProgress(1f, "aduoer-uvr")
             null
@@ -128,7 +136,13 @@ actual object ModelFiles {
     actual fun remove(spec: ModelSpec) {
         if (spec.coreMl == null) return
         PlatformFs.deleteRecursive(pkgDir(spec))
+        PlatformFs.deleteRecursive(pkgDir(spec) + ".tmp")
+        PlatformFs.deleteRecursive(pkgDir(spec) + ".bak")
         runCatching { DaijinIosNative.engine?.clearCompiledModels() }
+    }
+
+    actual fun cancelDownload() {
+        runCatching { DaijinIosNative.downloader?.cancel() }
     }
 
     /** 进度节流：60ms 内多次字节回调合并成一次 UI 更新。 */

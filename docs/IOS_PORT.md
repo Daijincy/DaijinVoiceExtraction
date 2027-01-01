@@ -107,3 +107,24 @@ CI：push 到 `main` 或 `ios-port` 会触发 `.github/workflows/ios.yml`，产�
 - 资源：补齐 `AppIcon.appiconset`（1024×1024，深蓝渐变 + 双波形分流图，无 Alpha），`project.yml` 设置 `ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon`，`UIRequiredDeviceCapabilities: [arm64]`，`UIApplicationSupportsIndirectInputEvents: true`，移除 `UIRequiresFullScreen`。
 
 > 注：以上改动在 Linux 环境完成，未经 Xcode / Gradle 实机编译；首次在 macOS 上构建如遇编译告警请按日志修正。
+
+
+## 第二轮自查修复 + 后台保活 / 灵动岛 / 悬浮窗进度
+
+### 本轮修掉的真问题
+- **排队任务被取消后永远停在 QUEUED**：`runJob` 拆成 `runJob` + `runJobLocked`，等锁阶段被取消（`withLock` 不进入区块）在外层 catch 补记 `CANCELED` 并收尾前台服务/实时活动，界面不再卡在「处理中」遮罩。
+- **多模型并发下载相互踩状态**：`DaijinDownloadBridge.swift` 改为每次下载一个独立 `DownloadJob`（自带 delegate、URLSession、信号量、锁），支持同时下载 + 统一取消；`ModelFiles.cancelDownload()` 双端落地，模型页下载中新增「取消下载」按钮。
+- **权重替换非原子**：iOS 下载先写 `<id>.tmp`，替换前把旧目录改名为 `.bak`，新目录转正失败时自动回滚旧目录，成功后清理 `.bak` 与 `.tmp`（`remove` 也会一并清理）。
+- **视频文件整段处理被 `AVAudioFile` 卡住**：`trimmedInput` 在无裁剪需求时直接返回原文件交给 `SourceSeparator` 自己的解码路径；带裁剪时才用 AVAudioFile，失败时给出明确提示。
+- **后台线程刷 UI**：Android 前台服务/悬浮窗的通知与 `WindowManager` 操作统一切回主线程执行。
+- **通知栏/灵动岛取消找不到任务**：`cancelCurrent()` 在 `currentJobId` 为空时回退到当前 PROCESSING/QUEUED 任务。
+
+### 后台保活与系统级进度（跨平台契约 `PlatformKeepAlive`）
+- **Android**
+  - `DaijinKeepAliveService`：`specialUse` 前台服务，常驻通知显示标题/阶段/百分比/ETA 与进度条，带「取消」动作（`PendingIntent → Service → KeepAliveHooks.onCancel → cancelCurrent()`）。
+  - 悬浮窗进度球（可选，设置项「悬浮窗进度球」）：`TYPE_APPLICATION_OVERLAY` 胶囊，实时显示「分离 xx% · 阶段」，可拖动、点击回到 App；首次开启自动跳转 `ACTION_MANAGE_OVERLAY_PERMISSION` 授权页。Manifest 已补齐 `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_SPECIAL_USE` / `POST_NOTIFICATIONS` / `SYSTEM_ALERT_WINDOW`。
+- **iOS**
+  - 新增 Widget Extension 目标 `DaijinLiveActivity`（`DaijinLiveActivityWidget.swift` + 共享 `DaijinActivityAttributes.swift`）：锁屏卡片 + 灵动岛展开/紧凑/极简三态，显示标题、阶段、百分比、剩余时间与「取消」按钮（`Link → daijinvoice://cancel`，宿主 `.onOpenURL` 回调 `KeepAliveHooks.onCancel`）。
+  - `DaijinKeepAliveBridge.swift`：ActivityKit 启动/节流更新/结束实时活动；后台音频保活（`AVAudioSession.playback + mixWithOthers` + 循环 1 秒静音 WAV，配合 `UIBackgroundModes: audio`），让退到后台/锁屏后分离继续；完成时在后台发本地通知；`NSSupportsLiveActivities`、`NSSupportsLiveActivitiesFrequentUpdates`、URL Scheme `daijinvoice` 已写入 `project.yml`。
+  - 设置页新增「后台与进度」：后台保活（总开关）、灵动岛/实时活动、后台音频保活（iOS）或悬浮窗进度球 + 授权入口（Android）。
+- **UI**：处理中页面在开启保活时提示「切到后台仍会继续 / 灵动岛显示进度」；模型页下载中显示取消按钮。

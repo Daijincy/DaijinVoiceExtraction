@@ -18,6 +18,8 @@ import com.daijin.voiceext.data.ModelStore
 import com.daijin.voiceext.data.SettingsStore
 import com.daijin.voiceext.platform.CrashGuard
 import com.daijin.voiceext.platform.HapticNotify
+import com.daijin.voiceext.platform.KeepAliveHooks
+import com.daijin.voiceext.platform.PlatformKeepAlive
 import com.daijin.voiceext.platform.PickedFile
 import com.daijin.voiceext.platform.PlatformAudio
 import com.daijin.voiceext.platform.PlatformClock
@@ -88,6 +90,8 @@ class MainViewModel : ViewModel() {
     init {
         AppHaptics.enabled = settings.value.haptic
         modelStore.autoVerify = settings.value.autoVerify
+        // 通知栏「取消」/ 灵动岛取消按钮 / 悬浮窗：统一回到当前任务的取消流程
+        KeepAliveHooks.onCancel = { cancelCurrent() }
         viewModelScope.launch {
             repository.jobs.collect { jobs ->
                 _uiState.update { it.copy(jobs = jobs) }
@@ -142,6 +146,34 @@ class MainViewModel : ViewModel() {
     fun setHaptic(enabled: Boolean) {
         settingsStore.setHaptic(enabled)
         AppHaptics.enabled = enabled
+    }
+
+    // ── 后台保活 / 进度外显 ────────────────────────────────
+    fun setKeepAlive(enabled: Boolean) {
+        settingsStore.setKeepAlive(enabled)
+        if (!enabled) runCatching { PlatformKeepAlive.stop(false, "") }
+    }
+
+    fun setFloatingBubble(enabled: Boolean) {
+        if (enabled && com.haooz.chedule.ui.utils.isIosPlatform) return
+        settingsStore.setFloatingBubble(enabled)
+        if (enabled && !PlatformKeepAlive.hasFloatingPermission()) {
+            // 先记下偏好并跳系统授权页；授权回来后服务启动时会按偏好自动显示
+            PlatformKeepAlive.requestFloatingPermission()
+        }
+    }
+
+    fun setLiveActivity(enabled: Boolean) {
+        settingsStore.setLiveActivity(enabled)
+    }
+
+    fun setBackgroundAudio(enabled: Boolean) {
+        settingsStore.setBackgroundAudio(enabled)
+    }
+
+    fun cancelDownload(id: String) {
+        AppHaptics.impact()
+        modelStore.cancelDownload(id)
     }
 
     fun setAutoVerify(enabled: Boolean) {
@@ -308,10 +340,38 @@ class MainViewModel : ViewModel() {
         runningJobs[job.id] = viewModelScope.launch { runJob(job.id) }
     }
 
-    private suspend fun runJob(id: String) = heavyJobLock.withLock {
-        val job = repository.jobs.value.firstOrNull { it.id == id } ?: return@withLock
-        val model = CatalogModels.visibleById(job.modelId) ?: return@withLock
+    private suspend fun runJob(id: String) {
+        var entered = false
+        try {
+            heavyJobLock.withLock {
+                entered = true
+                runJobLocked(id)
+            }
+        } catch (e: CancellationException) {
+            // 还在排队（尚未拿到锁）时被取消：withLock 不会进入区块，这里补记 CANCELED，
+            // 否则任务会永远停在 QUEUED，界面卡在「处理中」遮罩上。
+            if (!entered) {
+                repository.update(id) {
+                    if (it.isActive) it.copy(status = JobStatus.CANCELED, stage = "已取消") else it
+                }
+                runCatching { PlatformKeepAlive.stop(false, "已取消") }
+            }
+            throw e
+        } finally {
+            runningJobs.remove(id)
+        }
+    }
+
+    private suspend fun runJobLocked(id: String) {
+        val job = repository.jobs.value.firstOrNull { it.id == id } ?: return
+        val model = CatalogModels.visibleById(job.modelId)
+        if (model == null) {
+            repository.update(id) { it.copy(status = JobStatus.FAILED, error = "模型不存在", stage = "失败") }
+            notify("分离失败：模型不存在")
+            return
+        }
         val s = settings.value
+        val keepAlive = s.keepAlive && runCatching { PlatformKeepAlive.isSupported() }.getOrDefault(false)
         val engine = createSeparationEngine(
             model,
             modelStore.fileFor(model.id),
@@ -324,6 +384,25 @@ class MainViewModel : ViewModel() {
         repository.update(id) {
             it.copy(status = JobStatus.PROCESSING, progress = 0f, stage = "加载模型")
         }
+        var ended = false
+        fun endKeepAlive(done: Boolean, message: String) {
+            if (keepAlive && !ended) {
+                ended = true
+                runCatching { PlatformKeepAlive.stop(done, message) }
+            }
+        }
+        if (keepAlive) {
+            runCatching {
+                val live = if (com.haooz.chedule.ui.utils.isIosPlatform) s.liveActivity else true
+                val audio = s.backgroundAudio
+                PlatformKeepAlive.configure(
+                    floating = s.floatingBubble && PlatformKeepAlive.hasFloatingPermission(),
+                    liveActivity = live,
+                    keepAudio = audio,
+                )
+                PlatformKeepAlive.start(job.audio.displayName, model.displayName)
+            }
+        }
         try {
             engine.prepare(model)
             val outputDir = PlatformPaths.filesDir() + "/separated/$id"
@@ -333,36 +412,60 @@ class MainViewModel : ViewModel() {
                 outputDir,
                 onProgress = { progress, stage ->
                     repository.update(id) { it.copy(progress = progress, stage = stage) }
+                    if (keepAlive) {
+                        runCatching {
+                            PlatformKeepAlive.update(
+                                progress,
+                                stage,
+                                repository.jobs.value.firstOrNull { it.id == id }?.etaSec ?: -1f,
+                            )
+                        }
+                    }
                 },
                 onStats = { done, total, eta ->
                     repository.update(id) { it.copy(chunkDone = done, chunkTotal = total, etaSec = eta) }
+                    if (keepAlive) {
+                        runCatching {
+                            PlatformKeepAlive.update(
+                                repository.jobs.value.firstOrNull { it.id == id }?.progress ?: 0f,
+                                repository.jobs.value.firstOrNull { it.id == id }?.stage ?: "",
+                                eta,
+                            )
+                        }
+                    }
                 },
             )
             repository.update(id) {
                 it.copy(status = JobStatus.DONE, stems = result.stems, progress = 1f, stage = "完成")
             }
+            endKeepAlive(true, job.audio.displayName)
             AppHaptics.notify(HapticNotify.SUCCESS)
             notify("分离完成：${job.audio.displayName}")
         } catch (e: CancellationException) {
             repository.update(id) { it.copy(status = JobStatus.CANCELED, stage = "已取消") }
+            endKeepAlive(false, "已取消")
             notify("已取消：${job.audio.displayName}")
             throw e
         } catch (e: Throwable) {
             repository.update(id) {
                 it.copy(status = JobStatus.FAILED, error = e.message ?: "分离失败", stage = "失败")
             }
+            endKeepAlive(false, e.message ?: "分离失败")
             AppHaptics.notify(HapticNotify.ERROR)
             notify("分离失败：${e.message ?: "未知错误"}")
         } finally {
             runningEngines.remove(id)
             engine.close()
-            runningJobs.remove(id)
+            endKeepAlive(false, "")
             cleanupImported(job.audio.path)
         }
     }
 
     fun cancelCurrent() {
-        val id = _uiState.value.currentJobId ?: return
+        // 优先取消当前打开的任务；若从通知栏/灵动岛点「取消」时界面已不在该任务上，则取消排队/处理中的那个
+        val id = _uiState.value.currentJobId ?: _uiState.value.jobs
+            .firstOrNull { it.status == JobStatus.PROCESSING || it.status == JobStatus.QUEUED }?.id
+            ?: return
         // 先让引擎中止底层推理（iOS: 取消 Swift Task；SourceSeparator 在块边界 checkCancellation），再取消协程
         runCatching { runningEngines[id]?.cancel() }
         runningJobs[id]?.cancel()

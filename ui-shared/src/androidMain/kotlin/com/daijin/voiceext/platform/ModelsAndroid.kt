@@ -23,6 +23,18 @@ actual object ModelFiles {
 
     private const val UA = "DaijinVoiceExtraction"
 
+    private val cancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private class DownloadCanceled : RuntimeException("已取消")
+
+    private fun checkCanceled() {
+        if (cancelFlag.get()) throw DownloadCanceled()
+    }
+
+    actual fun cancelDownload() {
+        cancelFlag.set(true)
+    }
+
     private fun fileOf(spec: ModelSpec): File =
         File(DaijinAndroid.app.filesDir, "models/${spec.id}.onnx")
 
@@ -60,6 +72,7 @@ actual object ModelFiles {
     actual suspend fun download(spec: ModelSpec, onProgress: (Float, String) -> Unit): String? =
         withContext(Dispatchers.IO) {
             if (!spec.downloadable) return@withContext "该模型需导入 ONNX 权重"
+            cancelFlag.set(false)
             val target = fileOf(spec)
             val tmp = File(target.parentFile, "${target.name}.tmp")
             target.parentFile?.mkdirs()
@@ -67,6 +80,7 @@ actual object ModelFiles {
 
             for ((sourceName, url) in candidateUrls(spec)) {
                 currentCoroutineContext().ensureActive()
+                checkCanceled()
                 onProgress(0f, sourceName)
                 try {
                     // 探测源：状态码 / Content-Type / 长度 / Range 支持
@@ -88,6 +102,8 @@ actual object ModelFiles {
                     if (ranged && total > 8L * 1_048_576) {
                         try {
                             downloadParallel(url, tmp, total, sourceName, onProgress)
+                        } catch (e: DownloadCanceled) {
+                            throw e
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             throw e
                         } catch (e: Exception) {
@@ -110,6 +126,9 @@ actual object ModelFiles {
                     if (target.exists()) target.delete()
                     check(tmp.renameTo(target)) { "写入失败，请检查存储空间" }
                     return@withContext null
+                } catch (e: DownloadCanceled) {
+                    tmp.delete()
+                    return@withContext "已取消"
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     tmp.delete()
                     throw e
@@ -144,6 +163,7 @@ actual object ModelFiles {
                     var lastEmit = 0L
                     while (true) {
                         currentCoroutineContext().ensureActive()
+                        checkCanceled()
                         val n = input.read(buf)
                         if (n < 0) break
                         out.write(buf, 0, n)
@@ -182,6 +202,7 @@ actual object ModelFiles {
                         var attempt = 0
                         while (pos <= segEnd) {
                             currentCoroutineContext().ensureActive()
+                            checkCanceled()
                             var conn: HttpURLConnection? = null
                             try {
                                 conn = URL(url).openConnection() as HttpURLConnection
@@ -211,6 +232,8 @@ actual object ModelFiles {
                                     }
                                 }
                                 attempt = 0
+                            } catch (e: DownloadCanceled) {
+                                throw e
                             } catch (e: kotlinx.coroutines.CancellationException) {
                                 throw e
                             } catch (e: Exception) {

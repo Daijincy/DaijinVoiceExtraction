@@ -111,6 +111,8 @@ expect object ModelFiles {
     /** 导入用户自备权重（已拷入沙盒的文件）；返回 null 表示成功。 */
     suspend fun importFile(spec: ModelSpec, file: PickedFile): String?
     fun remove(spec: ModelSpec)
+    /** 取消正在进行的权重下载（Android 协程取消 + 连接断开；iOS 取消 URLSession 任务）。 */
+    fun cancelDownload()
 }
 
 // ── 音频 ────────────────────────────────────────────────────────────────
@@ -209,3 +211,34 @@ expect fun PlatformBottomBar(
     backdrop: GlassBackdrop,
     modifier: Modifier,
 )
+
+// ── 后台保活 / 进度外显（Android：前台服务 + 悬浮窗进度球；iOS：实时活动 + 灵动岛 + 后台音频） ──────
+
+/**
+ * 分离任务运行期间的后台保活与系统级进度展示：
+ *  - Android：`DaijinKeepAliveService`（前台服务，通知带进度条与「取消」按钮），可选悬浮窗进度球（需 SYSTEM_ALERT_WINDOW）。
+ *  - iOS：ActivityKit 实时活动（锁屏 + 灵动岛）经 `DaijinKeepAliveBridge.swift`，并可选后台音频保活。
+ * 所有方法在主线程调用、失败静默（runCatching），不阻塞业务。
+ */
+expect object PlatformKeepAlive {
+    /** 平台是否具备该能力（两端均为 true；桌面/测试环境返回 false）。 */
+    fun isSupported(): Boolean
+    /** 是否需要用户额外授权（Android 悬浮窗权限）。 */
+    fun requiresFloatingPermission(): Boolean
+    fun hasFloatingPermission(): Boolean
+    /** 跳转系统授权页（Android：悬浮窗设置；iOS：打开本应用设置页）。 */
+    fun requestFloatingPermission()
+    /** 配置能力偏好：floating = 悬浮窗进度球（Android），liveActivity = 灵动岛/实时活动（iOS），keepAudio = 后台音频保活（iOS）。 */
+    fun configure(floating: Boolean, liveActivity: Boolean, keepAudio: Boolean)
+    /** 任务开始：拉起前台服务 / 启动实时活动。 */
+    fun start(title: String, detail: String)
+    /** 更新进度（0..1）、阶段文案与预计剩余秒（<0 表示未知）。 */
+    fun update(progress: Float, stage: String, etaSec: Float)
+    /** 任务结束（done=true 完成，false 取消/失败）。 */
+    fun stop(done: Boolean, message: String)
+}
+
+/** 系统侧（通知「取消」按钮 / 灵动岛取消按钮 / 悬浮窗）请求取消当前任务的回调；由 MainViewModel 注册。 */
+object KeepAliveHooks {
+    var onCancel: (() -> Unit)? = null
+}

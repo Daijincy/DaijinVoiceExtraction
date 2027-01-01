@@ -75,6 +75,7 @@ fun ModelsScreen(
     onRemove: (String) -> Unit,
     onVerify: (String) -> Unit,
     onDismissVerify: () -> Unit,
+    onCancelDownload: (String) -> Unit = {},
     reselectTick: Int,
     modifier: Modifier = Modifier,
 ) {
@@ -115,6 +116,7 @@ fun ModelsScreen(
                 },
                 onRemove = { onRemove(spec.id) },
                 onVerify = { onVerify(spec.id) },
+                onCancelDownload = { onCancelDownload(spec.id) },
                 modifier = Modifier
                     .animateItem(
                         fadeInSpec = tween(Motion.STANDARD_MS),
@@ -275,6 +277,7 @@ private fun ModelCard(
     onImport: () -> Unit,
     onRemove: () -> Unit,
     onVerify: () -> Unit,
+    onCancelDownload: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -373,6 +376,15 @@ private fun ModelCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 6.dp),
                         )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            TextButton(onClick = {
+                                AppHaptics.impact(com.daijin.voiceext.platform.HapticKind.LIGHT)
+                                onCancelDownload()
+                            }) { Text(L("取消下载", "取消下載", "ダウンロード中止", "Cancel download")) }
+                        }
                     }
                     else -> Column(Modifier.fillMaxWidth()) {
                         if (status == ModelStore.Status.FAILED && state.error != null) {

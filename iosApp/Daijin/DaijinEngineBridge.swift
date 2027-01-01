@@ -233,7 +233,17 @@ final class DaijinEngineBridge: NSObject, DaijinIosNativeEngine {
     /// 裁剪到 [trimStart, trimEnd]（秒）；不裁剪时直接返回原文件。
     /// 分块读写（65536 帧/块），长音频不会整段读进内存。
     private func trimmedInput(input: URL, trimStart: Double, trimEnd: Double, workDir: URL) throws -> URL {
-        let src = try AVAudioFile(forReading: input, commonFormat: .pcmFormatFloat32, interleaved: false)
+        // 无裁剪需求：直接把原文件交给 SourceSeparator（mp4/mov 等视频容器也能走它自己的解码路径，
+        // 不会被 AVAudioFile 的音频格式限制卡住）。
+        if trimStart <= 0.001 && trimEnd <= 0.001 {
+            return input
+        }
+        let src: AVAudioFile
+        do {
+            src = try AVAudioFile(forReading: input, commonFormat: .pcmFormatFloat32, interleaved: false)
+        } catch {
+            throw BridgeError("这个文件不支持裁剪（仅音频容器可裁剪；请清除裁剪区间后整段处理）")
+        }
         let rate = src.processingFormat.sampleRate
         guard rate > 0, src.length > 0 else { throw BridgeError("音频为空") }
         let total = Double(src.length) / rate

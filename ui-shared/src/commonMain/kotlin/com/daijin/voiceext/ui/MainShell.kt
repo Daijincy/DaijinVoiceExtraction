@@ -203,6 +203,7 @@ fun MainShell(viewModel: MainViewModel = viewModel { MainViewModel() }) {
                                 onRemove = viewModel::removeModel,
                                 onVerify = viewModel::verifyModel,
                                 onDismissVerify = viewModel::dismissVerifyReport,
+                                onCancelDownload = viewModel::cancelDownload,
                                 reselectTick = uiState.reselectTick,
                             )
                             2 -> HistoryScreen(
@@ -290,6 +291,12 @@ fun MainShell(viewModel: MainViewModel = viewModel { MainViewModel() }) {
                             onOverlap = viewModel::setOverlap,
                             onLanguage = viewModel::setLanguage,
                             onMaterial = viewModel::setMaterial,
+                            onKeepAlive = viewModel::setKeepAlive,
+                            onFloatingBubble = viewModel::setFloatingBubble,
+                            onLiveActivity = viewModel::setLiveActivity,
+                            onBackgroundAudio = viewModel::setBackgroundAudio,
+                            floatingPermissionGranted = com.daijin.voiceext.platform.PlatformKeepAlive.hasFloatingPermission(),
+                            onRequestFloatingPermission = { com.daijin.voiceext.platform.PlatformKeepAlive.requestFloatingPermission() },
                             onClearCache = viewModel::clearCache,
                             onEstimateCache = viewModel::estimateCacheBytes,
                             onClearCrashLog = viewModel::clearCrashLog,
@@ -304,7 +311,11 @@ fun MainShell(viewModel: MainViewModel = viewModel { MainViewModel() }) {
                             .background(MaterialTheme.colorScheme.background)
                             .statusBarsPadding(),
                     ) {
-                        ProcessingScreen(job = job, onCancel = { showCancelConfirm = true })
+                        ProcessingScreen(
+                            job = job,
+                            onCancel = { showCancelConfirm = true },
+                            keepAliveActive = settings.keepAlive,
+                        )
                     }
                 }
                 Overlay.RESULT -> currentJob?.let { job ->

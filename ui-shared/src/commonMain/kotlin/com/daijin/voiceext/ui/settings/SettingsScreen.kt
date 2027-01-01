@@ -70,6 +70,12 @@ fun SettingsScreen(
     onOverlap: (Int) -> Unit,
     onLanguage: (String) -> Unit = {},
     onMaterial: (String) -> Unit = {},
+    onKeepAlive: (Boolean) -> Unit = {},
+    onFloatingBubble: (Boolean) -> Unit = {},
+    onLiveActivity: (Boolean) -> Unit = {},
+    onBackgroundAudio: (Boolean) -> Unit = {},
+    floatingPermissionGranted: Boolean = false,
+    onRequestFloatingPermission: () -> Unit = {},
     onClearCache: () -> Unit,
     onEstimateCache: suspend () -> Long = { 0L },
     onClearCrashLog: () -> Unit,
@@ -188,6 +194,91 @@ fun SettingsScreen(
                     selected = materialSelected,
                     onSelect = { if (materialSelectable) onMaterial(materialEntries[it].first) },
                 )
+            }
+        }
+
+        // ── 后台与进度 ──
+        item { SectionTitle(L("后台与进度", "背景與進度", "バックグラウンドと進捗", "Background & progress")) }
+        item {
+            SettingsGroupCard(Modifier.padding(horizontal = 16.dp)) {
+                SwitchRow(
+                    title = L("后台保活", "背景保活", "バックグラウンド継続", "Background keep-alive"),
+                    summary = L(
+                        "切到后台或锁屏后继续分离（离开应用不会中断任务）",
+                        "切到背景或鎖屏後繼續分離（離開應用不會中斷任務）",
+                        "ホームに戻ったりロック中でも分離を継続します",
+                        "Keep separating after leaving the app or locking the screen",
+                    ),
+                    checked = settings.keepAlive,
+                    onCheckedChange = onKeepAlive,
+                )
+                if (settings.keepAlive) {
+                    GroupDivider()
+                    if (isIosPlatform) {
+                        SwitchRow(
+                            title = L("灵动岛 / 实时活动", "動態島 / 即時動態", "Dynamic Island / ライブアクティビティ", "Dynamic Island / Live Activity"),
+                            summary = L(
+                                "在灵动岛与锁屏实时显示进度、阶段与剩余时间，可直接取消",
+                                "在動態島與鎖屏即時顯示進度、階段與剩餘時間，可直接取消",
+                                "Dynamic Island とロック画面に進捗・段階・残り時間を表示し、そのまま中止できます",
+                                "Shows progress, stage and time left on the Dynamic Island and Lock Screen, with a Cancel button",
+                            ),
+                            checked = settings.liveActivity,
+                            onCheckedChange = onLiveActivity,
+                        )
+                        GroupDivider()
+                        SwitchRow(
+                            title = L("后台音频保活", "背景音訊保活", "バックグラウンド音声で継続", "Background audio keep-alive"),
+                            summary = L(
+                                "分离期间以静音音频通道保持运行；关闭后切到后台会被系统挂起推理",
+                                "分離期間以靜音音訊通道保持執行；關閉後切到背景會被系統暫停推理",
+                                "分離中は無音オーディオで実行を維持。オフにするとバックグラウンドで推論が停止します",
+                                "Keeps the app running with a silent audio session; when off, the system suspends inference in background",
+                            ),
+                            checked = settings.backgroundAudio,
+                            onCheckedChange = onBackgroundAudio,
+                        )
+                    } else {
+                        SwitchRow(
+                            title = L("悬浮窗进度球", "懸浮窗進度球", "フローティング進捗バブル", "Floating progress bubble"),
+                            summary = if (floatingPermissionGranted) {
+                                L(
+                                    "切到后台后显示可拖动的胶囊进度球，点一下回到应用",
+                                    "切到背景後顯示可拖曳的膠囊進度球，點一下回到應用",
+                                    "バックグラウンド時にドラッグ可能な進捗バブルを表示、タップでアプリへ",
+                                    "Shows a draggable progress capsule in the background; tap to return",
+                                )
+                            } else {
+                                L(
+                                    "需要「显示在其他应用的上层」权限，打开开关会跳转授权页",
+                                    "需要「顯示在其他應用上層」權限，開啟開關會跳轉授權頁",
+                                    "「他のアプリの上に表示」権限が必要（オンにすると設定へ移動）",
+                                    "Needs the Display over other apps permission; toggling opens the grant page",
+                                )
+                            },
+                            checked = settings.floatingBubble,
+                            onCheckedChange = onFloatingBubble,
+                        )
+                        if (!floatingPermissionGranted) {
+                            GroupDivider()
+                            EntryRow(
+                                title = L("授予悬浮窗权限", "授予懸浮窗權限", "オーバーレイ権限を許可", "Grant overlay permission"),
+                                summary = L("显示在其他应用的上层", "顯示在其他應用上層", "他のアプリの上に表示", "Display over other apps"),
+                                icon = {
+                                    Icon(
+                                        Icons.Outlined.Settings,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.secondary,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                },
+                                accent = MaterialTheme.colorScheme.secondary,
+                                endText = "↗",
+                                onClick = onRequestFloatingPermission,
+                            )
+                        }
+                    }
+                }
             }
         }
 

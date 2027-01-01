@@ -46,6 +46,7 @@ import com.daijin.voiceext.core.ui.fmtClock
 import com.daijin.voiceext.core.ui.fmtDec
 import com.daijin.voiceext.platform.HapticKind
 import com.daijin.voiceext.platform.PlatformClock
+import com.haooz.chedule.ui.utils.isIosPlatform
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
@@ -57,6 +58,7 @@ import kotlinx.coroutines.isActive
 fun ProcessingScreen(
     job: SeparationJob,
     onCancel: () -> Unit,
+    keepAliveActive: Boolean = false,
 ) {
     val model = CatalogModels.byId(job.modelId)
     val reduceMotion = LocalReduceMotion.current
@@ -217,5 +219,27 @@ fun ProcessingScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
             modifier = Modifier.padding(top = 10.dp),
         )
+        if (keepAliveActive) {
+            Text(
+                text = if (isIosPlatform) {
+                    L(
+                        "已开启后台保活与实时活动：切到后台会在灵动岛/锁屏继续显示进度",
+                        "已開啟後台保活與即時動態：切到背景會在動態島/鎖屏繼續顯示進度",
+                        "バックグラウンド継続とライブアクティビティが有効：ホームに戻っても Dynamic Island / ロック画面で進捗を表示",
+                        "Background keep-alive & Live Activity on: progress stays on the Dynamic Island / Lock Screen",
+                    )
+                } else {
+                    L(
+                        "已开启后台保活：切到后台由前台服务继续分离",
+                        "已開啟後台保活：切到背景由前景服務繼續分離",
+                        "バックグラウンド継続が有効：フォアグラウンドサービスで分離を続行",
+                        "Background keep-alive on: a foreground service keeps separating in the background",
+                    )
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                modifier = Modifier.padding(top = 14.dp),
+            )
+        }
     }
 }

@@ -76,11 +76,20 @@ interface DaijinIosDownloader {
     fun cancel()
 }
 
+/** Swift 侧后台保活 / 实时活动桥（ActivityKit 实时活动 + 灵动岛 + 后台音频 + 完成本地通知）。 */
+interface DaijinIosKeepAliveBridge {
+    fun isAvailable(): Boolean
+    fun start(title: String, detail: String, liveActivity: Boolean, keepAudio: Boolean)
+    fun update(progress: Float, stage: String, etaSec: Float)
+    fun end(done: Boolean, message: String)
+}
+
 /** Swift 在 @main init 里注入：`DaijinIosNative.shared.engine = DaijinEngineBridge()` 等。 */
 object DaijinIosNative {
     var engine: DaijinIosNativeEngine? = null
     var haptics: DaijinIosHaptics? = null
     var downloader: DaijinIosDownloader? = null
+    var keepAlive: DaijinIosKeepAliveBridge? = null
 }
 
 // ── SeparationEngine 的 iOS 实现（Core ML 原生推理，仅 MDX 两轨）────────────────────────────────

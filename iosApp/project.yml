@@ -20,6 +20,7 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: Daijin
+      - path: Shared
       - path: vendor/AduoerUVR
         excludes:
           - "*.md"
@@ -40,9 +41,18 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         ITSAppUsesNonExemptEncryption: false
+        NSSupportsLiveActivities: true
+        NSSupportsLiveActivitiesFrequentUpdates: true
+        UIBackgroundModes: [audio]
+        CFBundleURLTypes:
+          - CFBundleURLName: com.daijin.voiceext.deeplink
+            CFBundleURLSchemes: [daijinvoice]
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: false
         UIViewControllerBasedStatusBarAppearance: true
+    dependencies:
+      - target: DaijinLiveActivity
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.daijin.voiceext
@@ -96,3 +106,24 @@ targets:
           ln -sfn "$SRCROOT/../native/nexio-native/target/$NEXIO_RUST_TARGET/release/libnexio_native.a" "$SRCROOT/Frameworks/libnexio_native.a"
 
         basedOnDependencyAnalysis: false
+
+  DaijinLiveActivity:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: DaijinLiveActivity
+      - path: Shared
+    info:
+      path: DaijinLiveActivity/Info.plist
+      properties:
+        CFBundleDisplayName: Daijin 分离进度
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.daijin.voiceext.LiveActivity
+        SWIFT_VERSION: "5.0"
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+        SKIP_INSTALL: YES
+        GENERATE_INFOPLIST_FILE: NO

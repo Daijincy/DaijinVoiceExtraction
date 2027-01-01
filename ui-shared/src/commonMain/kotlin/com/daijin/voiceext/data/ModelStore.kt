@@ -41,6 +41,9 @@ class ModelStore {
     /** 是否在启动/切换设置时做完整 SHA 校验（设置页「启动时自动校验权重」）。关闭时只做存在性检查。 */
     var autoVerify: Boolean = true
 
+    /** 当前正在下载的模型 id（用于取消下载）。 */
+    private var downloadingId: String? = null
+
     /** 廉价预热：只看文件是否存在，不读盘哈希。 */
     fun prime() {
         _states.update { map ->
@@ -100,6 +103,7 @@ class ModelStore {
             return
         }
         val totalBytes = spec.coreMl?.assets?.sumOf { it.bytes } ?: 0L
+        downloadingId = id
         setState(id, State(status = Status.DOWNLOADING, totalBytes = totalBytes))
         val error = withContext(Dispatchers.Default) {
             try {
@@ -122,6 +126,7 @@ class ModelStore {
                 e.message ?: "网络错误"
             }
         }
+        if (downloadingId == id) downloadingId = null
         if (error == null) {
             setState(
                 id,
@@ -130,6 +135,12 @@ class ModelStore {
         } else {
             setState(id, State(status = Status.FAILED, error = error))
         }
+    }
+
+    /** 取消正在进行的下载：底层 abort 连接/取消 URLSession，download() 会以「已取消」收尾。 */
+    fun cancelDownload(id: String) {
+        if (downloadingId != id) return
+        runCatching { ModelFiles.cancelDownload() }
     }
 
     /** 从选择器选中的文件导入权重（先拷入沙盒再验真与 SHA256）。 */

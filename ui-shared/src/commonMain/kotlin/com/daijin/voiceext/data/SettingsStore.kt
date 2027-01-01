@@ -17,6 +17,14 @@ data class AppSettings(
     val onboarded: Boolean = false,
     /** 下载/导入后是否自动校验权重完整 */
     val autoVerify: Boolean = true,
+    /** 后台保活：切到后台后继续分离（Android 前台服务 / iOS 后台音频） */
+    val keepAlive: Boolean = true,
+    /** Android：额外显示可拖动的悬浮窗进度球（需悬浮窗权限） */
+    val floatingBubble: Boolean = false,
+    /** iOS：在灵动岛与锁屏显示实时活动进度 */
+    val liveActivity: Boolean = true,
+    /** iOS：使用后台音频通道保活（静音循环；关闭则切后台时推理会被系统挂起） */
+    val backgroundAudio: Boolean = true,
 ) {
     val overlapFraction: Float
         get() = when (overlapLevel) {
@@ -40,6 +48,10 @@ class SettingsStore {
             overlapLevel = prefs.getInt("overlap", 0),
             onboarded = prefs.getBoolean("onboarded", false),
             autoVerify = appPrefs.getBoolean("auto_verify_model", true),
+            keepAlive = prefs.getBoolean("keep_alive", true),
+            floatingBubble = prefs.getBoolean("floating_bubble", false),
+            liveActivity = prefs.getBoolean("live_activity", true),
+            backgroundAudio = prefs.getBoolean("background_audio", true),
         ),
     )
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
@@ -73,6 +85,26 @@ class SettingsStore {
     fun setHaptic(enabled: Boolean) {
         prefs.edit { putBoolean("haptic", enabled) }
         _settings.value = _settings.value.copy(haptic = enabled)
+    }
+
+    fun setKeepAlive(enabled: Boolean) {
+        prefs.edit { putBoolean("keep_alive", enabled) }
+        _settings.value = _settings.value.copy(keepAlive = enabled)
+    }
+
+    fun setFloatingBubble(enabled: Boolean) {
+        prefs.edit { putBoolean("floating_bubble", enabled) }
+        _settings.value = _settings.value.copy(floatingBubble = enabled)
+    }
+
+    fun setLiveActivity(enabled: Boolean) {
+        prefs.edit { putBoolean("live_activity", enabled) }
+        _settings.value = _settings.value.copy(liveActivity = enabled)
+    }
+
+    fun setBackgroundAudio(enabled: Boolean) {
+        prefs.edit { putBoolean("background_audio", enabled) }
+        _settings.value = _settings.value.copy(backgroundAudio = enabled)
     }
 
     fun setThreads(n: Int) {
