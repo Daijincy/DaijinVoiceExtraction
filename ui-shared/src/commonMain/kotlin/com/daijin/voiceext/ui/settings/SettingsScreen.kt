@@ -74,6 +74,14 @@ fun SettingsScreen(
     onFloatingBubble: (Boolean) -> Unit = {},
     onLiveActivity: (Boolean) -> Unit = {},
     onBackgroundAudio: (Boolean) -> Unit = {},
+    onPrivacyMode: (Boolean) -> Unit = {},
+    onPerfMode: (Int) -> Unit = {},
+    onExportFormat: (Int) -> Unit = {},
+    onExportNameOrder: (Int) -> Unit = {},
+    onAutoExport: (Boolean) -> Unit = {},
+    autoExportFolder: String = "",
+    onPickExportFolder: () -> Unit = {},
+    onClearExportFolder: () -> Unit = {},
     floatingPermissionGranted: Boolean = false,
     onRequestFloatingPermission: () -> Unit = {},
     onClearCache: () -> Unit,
@@ -279,6 +287,20 @@ fun SettingsScreen(
                         }
                     }
                 }
+                if (isIosPlatform) {
+                    GroupDivider()
+                    SwitchRow(
+                        title = L("隐私模式", "隱私模式", "プライバシーモード", "Privacy mode"),
+                        summary = L(
+                            "锁屏、灵动岛与通知只显示「正在处理音频」，不显示文件名",
+                            "鎖屏、動態島與通知只顯示「正在處理音訊」，不顯示檔名",
+                            "ロック画面・Dynamic Island・通知には「音声を処理中」のみ表示し、ファイル名は隠します",
+                            "Lock Screen, Dynamic Island, and notifications show only “Processing audio” instead of the file name",
+                        ),
+                        checked = settings.privacyMode,
+                        onCheckedChange = onPrivacyMode,
+                    )
+                }
             }
         }
 
@@ -305,6 +327,23 @@ fun SettingsScreen(
                             modifier = Modifier.padding(top = 4.dp),
                         )
                     }
+                    GroupDivider()
+                    ChipGroup(
+                        title = L("性能档位", "效能檔位", "パフォーマンス", "Performance"),
+                        summary = L(
+                            "省电：CPU + 神经引擎；均衡 / 极致：系统调度全部计算单元",
+                            "省電：CPU + 神經引擎；均衡 / 極致：系統排程全部運算單元",
+                            "省電力：CPU + Neural Engine、バランス / 最大：利用可能な全ユニットを自動選択",
+                            "Power saver: CPU + Neural Engine; Balanced / Max: all available compute units",
+                        ),
+                        labels = listOf(
+                            L("省电", "省電", "省電力", "Saver"),
+                            L("均衡", "均衡", "バランス", "Balanced"),
+                            L("极致", "極致", "最大", "Max"),
+                        ),
+                        selected = settings.perfMode.coerceIn(0, 2),
+                        onSelect = onPerfMode,
+                    )
                 } else {
                     ChipGroup(
                         title = L("推理线程", "推理執行緒", "推論スレッド", "Inference threads"),
@@ -332,18 +371,91 @@ fun SettingsScreen(
                     )
                     GroupDivider()
                 }
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    Text(
-                        text = L("导出格式", "匯出格式", "書き出し形式", "Export format"),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
+                if (isIosPlatform) {
+                    ChipGroup(
+                        title = L("导出格式", "匯出格式", "書き出し形式", "Export format"),
+                        summary = L("WAV 无损 44.1kHz/16bit；M4A 为 AAC 256k 高码率", "WAV 無損 44.1kHz/16bit；M4A 為 AAC 256k 高碼率", "WAV はロスレス 44.1kHz/16bit、M4A は AAC 256k", "WAV is lossless 44.1 kHz/16-bit; M4A is AAC 256 kbps"),
+                        labels = listOf("WAV", "M4A"),
+                        selected = settings.exportFormat.coerceIn(0, 1),
+                        onSelect = onExportFormat,
                     )
-                    Text(
-                        text = L("当前版本输出 WAV · 44.1kHz · 16bit 立体声", "目前版本輸出 WAV · 44.1kHz · 16bit 立體聲", "現行版は WAV · 44.1kHz · 16bit ステレオで出力", "This version outputs WAV · 44.1 kHz · 16-bit stereo"),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp),
+                    GroupDivider()
+                    ChipGroup(
+                        title = L("文件名顺序", "檔名順序", "ファイル名の順序", "File naming"),
+                        summary = L("例如「歌名_人声.wav」或「人声_歌名.wav」", "例如「歌名_人聲.wav」或「人聲_歌名.wav」", "例：「曲名_ボーカル.wav」または「ボーカル_曲名.wav」", "e.g. “Song_Vocals.wav” or “Vocals_Song.wav”"),
+                        labels = listOf(
+                            L("歌名_轨名", "歌名_軌名", "曲名_トラック", "Song_Stem"),
+                            L("轨名_歌名", "軌名_歌名", "トラック_曲名", "Stem_Song"),
+                        ),
+                        selected = settings.exportNameOrder.coerceIn(0, 1),
+                        onSelect = onExportNameOrder,
                     )
+                } else {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        Text(
+                            text = L("导出格式", "匯出格式", "書き出し形式", "Export format"),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = L("当前版本输出 WAV · 44.1kHz · 16bit 立体声", "目前版本輸出 WAV · 44.1kHz · 16bit 立體聲", "現行版は WAV · 44.1kHz · 16bit ステレオで出力", "This version outputs WAV · 44.1 kHz · 16-bit stereo"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        // ── 完成后自动导出（iOS） ──
+        if (isIosPlatform) {
+            item { SectionTitle(L("完成后自动导出", "完成後自動匯出", "完了後の自動書き出し", "Auto-export when done")) }
+            item {
+                SettingsGroupCard(Modifier.padding(horizontal = 16.dp)) {
+                    SwitchRow(
+                        title = L("自动存入文件夹", "自動存入資料夾", "フォルダへ自動保存", "Save to folder automatically"),
+                        summary = if (autoExportFolder.isNotEmpty()) {
+                            L("分离完成后自动把分轨拷入「$autoExportFolder」", "分離完成後自動把分軌拷入「$autoExportFolder」", "分離完了後、「$autoExportFolder」へ自動でコピーします", "Copies stems into “$autoExportFolder” when a job finishes")
+                        } else {
+                            L("选一次文件夹，之后每次完成都自动存进去", "選一次資料夾，之後每次完成都自動存進去", "フォルダを一度選べば、完了のたびに自動保存します", "Pick a folder once; every finished job is saved there")
+                        },
+                        checked = settings.autoExport,
+                        onCheckedChange = onAutoExport,
+                    )
+                    GroupDivider()
+                    EntryRow(
+                        title = L("导出文件夹", "匯出資料夾", "書き出しフォルダ", "Export folder"),
+                        summary = if (autoExportFolder.isNotEmpty()) autoExportFolder else L("未选择", "未選擇", "未選択", "Not selected"),
+                        icon = {
+                            Icon(
+                                Icons.Outlined.Settings,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        },
+                        accent = MaterialTheme.colorScheme.primary,
+                        endText = if (autoExportFolder.isNotEmpty()) L("更换", "更換", "変更", "Change") else L("选择", "選擇", "選択", "Choose"),
+                        onClick = onPickExportFolder,
+                    )
+                    if (autoExportFolder.isNotEmpty()) {
+                        GroupDivider()
+                        EntryRow(
+                            title = L("清除导出文件夹", "清除匯出資料夾", "書き出しフォルダを解除", "Remove export folder"),
+                            summary = L("不再自动导出", "不再自動匯出", "自動書き出しを停止します", "Stop auto-exporting"),
+                            icon = {
+                                Icon(
+                                    Icons.Outlined.CleaningServices,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            },
+                            accent = MaterialTheme.colorScheme.error,
+                            onClick = onClearExportFolder,
+                        )
+                    }
                 }
             }
         }

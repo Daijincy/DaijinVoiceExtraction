@@ -57,6 +57,71 @@ final class DaijinEngineBridge: NSObject, DaijinIosNativeEngine {
         task?.cancel()
     }
 
+    func waveformPeaks(path: String, buckets: Int32) -> String {
+        let count = max(16, min(600, Int(buckets)))
+        do {
+            let url = URL(fileURLWithPath: path)
+            let file = try AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false)
+            let frames = file.length
+            guard frames > 0, let buf = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 65536) else {
+                return ""
+            }
+            let channels = Int(file.processingFormat.channelCount)
+            var peaks = [Float](repeating: 0, count: count)
+            let total = Double(frames)
+            var pos: AVAudioFramePosition = 0
+            while pos < frames {
+                let n = AVAudioFrameCount(min(AVAudioFramePosition(65536), frames - pos))
+                try file.read(into: buf, frameCount: n)
+                let got = Int(buf.frameLength)
+                guard got > 0, let data = buf.floatChannelData else { break }
+                for i in 0..<got {
+                    var m: Float = 0
+                    for ch in 0..<channels {
+                        let v = abs(data[ch][i])
+                        if v > m { m = v }
+                    }
+                    let idx = min(count - 1, Int(Double(pos + AVAudioFramePosition(i)) / total * Double(count)))
+                    if m > peaks[idx] { peaks[idx] = m }
+                }
+                pos += AVAudioFramePosition(got)
+            }
+            // 归一化到 0..1（按最大峰值缩放），保留 3 位小数
+            let maxPeak = max(peaks.max() ?? 0, 0.0001)
+            return peaks.map { String(format: "%.3f", $0 / maxPeak) }.joined(separator: ",")
+        } catch {
+            return ""
+        }
+    }
+
+    func transcodeToM4A(sourcePath: String, destPath: String) -> Bool {
+        let src = URL(fileURLWithPath: sourcePath)
+        let dst = URL(fileURLWithPath: destPath)
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: src.path) else { return false }
+        try? fm.createDirectory(at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if fm.fileExists(atPath: dst.path) { try? fm.removeItem(at: dst) }
+        let asset = AVURLAsset(url: src)
+        guard let export = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetAppleM4A) else {
+            return false
+        }
+        export.outputURL = dst
+        export.outputFileType = .m4a
+        export.timeRange = CMTimeRange(start: .zero, duration: asset.duration)
+        let sem = DispatchSemaphore(value: 0)
+        export.exportAsynchronously { sem.signal() }
+        sem.wait()
+        return export.status == .completed && fm.fileExists(atPath: dst.path)
+    }
+
+    private func computeUnits(from raw: String) -> MLComputeUnits {
+        switch raw {
+        case "cpuAndNeuralEngine": return .cpuAndNeuralEngine
+        case "cpuOnly": return .cpuOnly
+        default: return .all
+        }
+    }
+
     func clearCompiledModels() {
         compileLock.lock()
         defer { compileLock.unlock() }
@@ -150,8 +215,10 @@ final class DaijinEngineBridge: NSObject, DaijinIosNativeEngine {
         defer { try? fm.removeItem(at: workDir) }
 
         listener.onProgress(progress: 0.02, stage: "准备音频")
+        // 视频容器（mp4/mov/…）：先用 AVAssetExportSession 抽出 AAC 音轨，再走统一的裁剪/解码链路
+        let audioInputURL = try await extractAudioIfVideo(input: inputURL, workDir: workDir)
         let mixURL = try trimmedInput(
-            input: inputURL,
+            input: audioInputURL,
             trimStart: Double(request.trimStartSec),
             trimEnd: Double(request.trimEndSec),
             workDir: workDir
@@ -166,7 +233,7 @@ final class DaijinEngineBridge: NSObject, DaijinIosNativeEngine {
             directory: workDir.appendingPathComponent("sep", isDirectory: true),
             modelURL: compiled,
             configuration: .instHQ3,
-            computeUnits: .all,
+            computeUnits: self.computeUnits(from: request.computeUnits),
             progress: { value in
                 listener.onProgress(progress: Float(0.08 + 0.82 * value), stage: "Core ML 推理")
             }
@@ -189,6 +256,39 @@ final class DaijinEngineBridge: NSObject, DaijinIosNativeEngine {
             instrumentalPath: instURL.path,
             error: ""
         )
+    }
+
+    /// 视频文件抽音轨：AVAssetExportSession(AppleM4A) → workDir/extracted.m4a；非视频或失败时回退原文件。
+    private func extractAudioIfVideo(input: URL, workDir: URL) async throws -> URL {
+        let videoExts: Set<String> = ["mp4", "mov", "m4v", "3gp", "avi", "mkv", "ts", "webm"]
+        guard videoExts.contains(input.pathExtension.lowercased()) else { return input }
+        let asset = AVURLAsset(url: input)
+        do {
+            let tracks = try await asset.loadTracks(withMediaType: .audio)
+            guard !tracks.isEmpty else { throw BridgeError("视频里没有音轨") }
+            guard let export = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetAppleM4A) else {
+                return input
+            }
+            let out = workDir.appendingPathComponent("extracted.m4a")
+            try? FileManager.default.removeItem(at: out)
+            export.outputURL = out
+            export.outputFileType = .m4a
+            try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+                export.exportAsynchronously {
+                    if export.status == .completed {
+                        cont.resume()
+                    } else {
+                        cont.resume(throwing: export.error ?? BridgeError("视频音轨提取失败"))
+                    }
+                }
+            }
+            return out
+        } catch let err as BridgeError {
+            throw err
+        } catch {
+            // 其它导出错误：回退原文件，让上游自行报错或尝试直接解码
+            return input
+        }
     }
 
     private func compiledCacheDir() throws -> URL {

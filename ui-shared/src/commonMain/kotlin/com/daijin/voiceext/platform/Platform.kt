@@ -127,6 +127,8 @@ expect object PlatformAudio {
     suspend fun durationSec(path: String): Float
     /** 解码为交错 float PCM（Android 用 MediaCodec；iOS 引擎自带解码，不走这里）。 */
     suspend fun decode(path: String): DecodedAudio
+    /** 波形峰值（0..1，按 bucket 取绝对值峰值）；不支持的平台返回空表（UI 不画波形）。 */
+    suspend fun waveformPeaks(path: String, buckets: Int): List<Float>
 }
 
 /** 极简播放器（MediaPlayer / AVAudioPlayer）。 */
@@ -141,6 +143,8 @@ expect class PlatformPlayer() {
     fun currentPositionMs(): Int
     /** 媒体总时长（毫秒）；未知返回 0。 */
     fun durationMs(): Int
+    /** 音量 0..1（混音台 / A/B 试听用）。 */
+    fun setVolume(volume: Float)
     var onCompletion: (() -> Unit)?
 }
 
@@ -241,4 +245,27 @@ expect object PlatformKeepAlive {
 /** 系统侧（通知「取消」按钮 / 灵动岛取消按钮 / 悬浮窗）请求取消当前任务的回调；由 MainViewModel 注册。 */
 object KeepAliveHooks {
     var onCancel: (() -> Unit)? = null
+}
+
+// ── 导出增强（仅 iOS 全量实现，Android 为安全桩）────────────────────────────────
+
+/** 分轨转码（WAV → M4A/AAC）。Android 暂未实现，返回 false。 */
+expect object PlatformTranscode {
+    suspend fun toM4A(sourcePath: String, destPath: String): Boolean
+}
+
+/**
+ * 「完成后自动导出到文件夹」：
+ *  - iOS：用户用系统文件夹选择器选一次目录，保存 security-scoped bookmark，之后任务完成自动把分轨拷进去。
+ *  - Android：暂未实现（isSupported=false）。
+ */
+expect object PlatformAutoExport {
+    fun isSupported(): Boolean
+    /** 弹出系统文件夹选择器；返回是否选择成功。 */
+    fun pickFolder(): Boolean
+    fun hasFolder(): Boolean
+    fun folderName(): String
+    fun clearFolder()
+    /** 把若干源文件按给定文件名拷入已选目录（失败/无权限返回 false）。 */
+    suspend fun exportFiles(paths: List<String>, names: List<String>): Boolean
 }

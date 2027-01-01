@@ -161,6 +161,9 @@ class AndroidAudioDecoder {
 }
 
 actual object PlatformAudio {
+    /** Android 暂不渲染波形（返回空表，结果页不画波形）。 */
+    actual suspend fun waveformPeaks(path: String, buckets: Int): List<Float> = emptyList()
+
     actual suspend fun durationSec(path: String): Float = withContext(Dispatchers.IO) {
         runCatching {
             val mmr = MediaMetadataRetriever()
@@ -222,4 +225,11 @@ actual class PlatformPlayer actual constructor() {
     actual fun currentPositionMs(): Int = runCatching { player.currentPosition }.getOrDefault(0)
 
     actual fun durationMs(): Int = runCatching { player.duration }.getOrDefault(0)
+
+    actual fun setVolume(volume: Float) {
+        runCatching {
+            val v = volume.coerceIn(0f, 1f)
+            player.setVolume(v, v)
+        }
+    }
 }

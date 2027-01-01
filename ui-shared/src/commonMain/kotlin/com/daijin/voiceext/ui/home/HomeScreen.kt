@@ -29,7 +29,11 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.PauseCircleOutline
+import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -79,6 +83,10 @@ fun HomeScreen(
     onOpenSettings: () -> Unit,
     reselectTick: Int,
     modifier: Modifier = Modifier,
+    queueOrder: List<String> = emptyList(),
+    queuePaused: Boolean = false,
+    onToggleQueuePause: () -> Unit = {},
+    onMoveQueued: (String, Int) -> Unit = { _, _ -> },
 ) {
     val reduceMotion = LocalReduceMotion.current
     val listState = rememberLazyListState()
@@ -92,8 +100,16 @@ fun HomeScreen(
     var entered by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { entered = true }
 
-    // 新任务在前，稳定 key
-    val sortedJobs = remember(jobs) { jobs.sortedByDescending { it.createdAt } }
+    // 新任务在前，稳定 key；排队中的任务按显式队列顺序排在前方，方便上下调整执行次序
+    val sortedJobs = remember(jobs, queueOrder) {
+        val orderIndex = queueOrder.withIndex().associate { it.value to it.index }
+        jobs.sortedWith(
+            compareBy<SeparationJob> { if (it.status == JobStatus.QUEUED) 0 else 1 }
+                .thenBy { if (it.status == JobStatus.QUEUED) (orderIndex[it.id] ?: Int.MAX_VALUE) else 0 }
+                .thenByDescending { it.createdAt }
+        )
+    }
+    val queuedJobs = remember(sortedJobs) { sortedJobs.filter { it.status == JobStatus.QUEUED } }
 
     LazyColumn(
         state = listState,
@@ -186,13 +202,29 @@ fun HomeScreen(
                 }
             }
         } else {
+            if (queuedJobs.isNotEmpty()) {
+                item(key = "queue_bar") {
+                    QueueBar(
+                        count = queuedJobs.size,
+                        paused = queuePaused,
+                        remainingSec = queuedJobs.sumOf { 0.0 }.toFloat(),
+                        onToggle = onToggleQueuePause,
+                    )
+                }
+            }
             item(key = "section") { SectionTitle(L("任务 · ${sortedJobs.size}", "任務 · ${sortedJobs.size}", "タスク · ${sortedJobs.size}", "Jobs · ${sortedJobs.size}")) }
             items(sortedJobs.size, key = { sortedJobs[it].id }) { index ->
                 val job = sortedJobs[index]
+                val qIdx = queuedJobs.indexOfFirst { it.id == job.id }
                 JobCard(
                     job = job,
                     onClick = { onOpenJob(job.id) },
                     onDelete = { onDeleteJob(job.id) },
+                    queueIndex = if (qIdx >= 0) qIdx else null,
+                    canMoveUp = qIdx > 0,
+                    canMoveDown = qIdx in 0 until queuedJobs.size - 1,
+                    onMoveUp = { onMoveQueued(job.id, -1) },
+                    onMoveDown = { onMoveQueued(job.id, 1) },
                     modifier = Modifier
                         .animateItem(
                             fadeInSpec = tween(Motion.STANDARD_MS),
@@ -202,6 +234,55 @@ fun HomeScreen(
                         .padding(horizontal = 16.dp, vertical = 5.dp),
                 )
             }
+        }
+    }
+}
+
+/** 可见队列条：排队数量 + 暂停/继续。当前处理中任务跑完后才领取下一个，所以叫「暂停队列」。 */
+@Composable
+private fun QueueBar(
+    count: Int,
+    paused: Boolean,
+    remainingSec: Float,
+    onToggle: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            if (paused) Icons.Outlined.PauseCircleOutline else Icons.Outlined.GraphicEq,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(22.dp),
+        )
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(
+                text = if (paused) L("队列已暂停 · $count 个等待", "佇列已暫停 · $count 個等待", "キュー一時停止中 · $count 件待機", "Queue paused · $count waiting")
+                else L("队列中 · $count 个任务", "佇列中 · $count 個任務", "キュー · $count 件", "Queued · $count tasks"),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = if (paused) L("恢复后按顺序继续", "恢復後依序繼續", "再開すると順番に再開", "Resumes in order")
+                else L("自动串行处理 · 可上下调整顺序", "自動序列處理 · 可上下調整順序", "順番に自動処理 · 上下で並べ替え", "Runs one by one · reorder anytime"),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        TextButton(onClick = {
+            AppHaptics.impact(HapticKind.LIGHT)
+            onToggle()
+        }) {
+            Text(
+                if (paused) L("继续", "繼續", "再開", "Resume") else L("暂停", "暫停", "一時停止", "Pause"),
+                color = MaterialTheme.colorScheme.primary,
+            )
         }
     }
 }
@@ -293,6 +374,11 @@ private fun JobCard(
     onClick: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
+    queueIndex: Int? = null,
+    canMoveUp: Boolean = false,
+    canMoveDown: Boolean = false,
+    onMoveUp: (() -> Unit)? = null,
+    onMoveDown: (() -> Unit)? = null,
 ) {
     val model = CatalogModels.byId(job.modelId)
     val (statusText, statusColor) = when (job.status) {
@@ -332,6 +418,33 @@ private fun JobCard(
                 )
                 AnimatedContent(targetState = statusText, label = "statusText") { text ->
                     StatusChip(text, chipColor)
+                }
+                if (queueIndex != null && onMoveUp != null && onMoveDown != null) {
+                    // 队列重排：上移 / 下移（置灰到边界）
+                    IconButton(
+                        onClick = onMoveUp,
+                        enabled = canMoveUp,
+                        modifier = Modifier.size(32.dp),
+                    ) {
+                        Icon(
+                            Icons.Outlined.KeyboardArrowUp,
+                            contentDescription = L("上移", "上移", "上へ", "Move up"),
+                            tint = if (canMoveUp) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = onMoveDown,
+                        enabled = canMoveDown,
+                        modifier = Modifier.size(32.dp),
+                    ) {
+                        Icon(
+                            Icons.Outlined.KeyboardArrowDown,
+                            contentDescription = L("下移", "下移", "下へ", "Move down"),
+                            tint = if (canMoveDown) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
                 IconButton(
                     onClick = onDelete,
@@ -373,7 +486,9 @@ private fun JobCard(
                         )
                     }
                     Text(
-                        text = job.stage.ifEmpty { L("等待调度", "等待排程", "準備中", "Waiting") },
+                        text = if (job.status == JobStatus.QUEUED && queueIndex != null)
+                            L("队列第 ${queueIndex + 1} 位", "佇列第 ${queueIndex + 1} 位", "キュー ${queueIndex + 1} 番目", "Queue position ${queueIndex + 1}")
+                        else job.stage.ifEmpty { L("等待调度", "等待排程", "準備中", "Waiting") },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 6.dp),

@@ -18,6 +18,7 @@ struct DaijinApp: App {
         DaijinIosNative.shared.haptics = DaijinHapticsBridge()
         DaijinIosNative.shared.downloader = DaijinDownloadBridge()
         DaijinIosNative.shared.keepAlive = DaijinBridges.keepAlive
+        DaijinIosNative.shared.autoExport = DaijinAutoExportBridge.shared
         // 试听选段 / 分轨回放走 playback 类别：静音键打开时也能听到
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
     }

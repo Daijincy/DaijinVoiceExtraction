@@ -9,6 +9,7 @@ import com.daijin.voiceext.core.model.AudioSource
 import com.daijin.voiceext.core.model.CatalogModels
 import com.daijin.voiceext.core.model.JobStatus
 import com.daijin.voiceext.core.model.SeparationJob
+import com.daijin.voiceext.core.model.StemResult
 import com.daijin.voiceext.core.ui.AppHaptics
 import com.daijin.voiceext.core.ui.fmtBytes
 import com.daijin.voiceext.data.AppSettings
@@ -22,11 +23,14 @@ import com.daijin.voiceext.platform.KeepAliveHooks
 import com.daijin.voiceext.platform.PlatformKeepAlive
 import com.daijin.voiceext.platform.PickedFile
 import com.daijin.voiceext.platform.PlatformAudio
+import com.daijin.voiceext.platform.PlatformAutoExport
 import com.daijin.voiceext.platform.PlatformClock
+import com.daijin.voiceext.platform.PlatformTranscode
 import com.daijin.voiceext.platform.PlatformFs
 import com.daijin.voiceext.platform.PlatformPaths
 import com.daijin.voiceext.platform.createSeparationEngine
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -56,8 +60,12 @@ class MainViewModel : ViewModel() {
     private val runningEngines = mutableMapOf<String, SeparationEngine>()
     private val deleteTimers = mutableMapOf<String, Job>()
 
-    /** 单任务队列：Core ML / ONNX 重任务同一时刻只跑一个，其余保持 QUEUED（排队中）。 */
-    private val heavyJobLock = Mutex()
+    /**
+     * 显式队列：Core ML / ONNX 重任务同一时刻只跑一个；QUEUED 任务按 queueOrder 顺序调度，
+     * 支持暂停队列与上/下移重排（见 ensureScheduler / moveQueuedJob / toggleQueuePause）。
+     */
+    private val queueOrder = mutableListOf<String>()
+    private var schedulerStarted = false
 
     /** 提示事件流：连发不覆盖、同文案可重复触发（替代原来的单值 notice 槽）。 */
     private val _notices = Channel<String>(Channel.BUFFERED)
@@ -85,6 +93,12 @@ class MainViewModel : ViewModel() {
         val crashLog: String? = null,
         /** 刚删除、仍处于可撤销窗口的任务 id */
         val undoJobId: String? = null,
+        /** 队列调度顺序（QUEUED 任务 id 列表，可重排） */
+        val queueOrder: List<String> = emptyList(),
+        /** 暂停队列：当前任务跑完后不再领取下一个排队任务 */
+        val queuePaused: Boolean = false,
+        /** 自动导出文件夹名称（空 = 未设置） */
+        val autoExportFolder: String = "",
     )
 
     init {
@@ -100,6 +114,10 @@ class MainViewModel : ViewModel() {
         // 启动：先廉价 prime（只看文件存在），再后台完整校验（不阻塞首帧）
         modelStore.prime()
         viewModelScope.launch { modelStore.refresh() }
+        ensureScheduler()
+        runCatching {
+            _uiState.update { it.copy(autoExportFolder = PlatformAutoExport.folderName()) }
+        }
         val crash = CrashGuard.lastCrash()
         if (crash != null) {
             _uiState.update { it.copy(crashLog = crash) }
@@ -336,30 +354,73 @@ class MainViewModel : ViewModel() {
             status = JobStatus.QUEUED,
         )
         repository.add(job)
-        _uiState.update { it.copy(currentJobId = job.id, pendingAudio = null) }
-        runningJobs[job.id] = viewModelScope.launch { runJob(job.id) }
+        if (job.id !in queueOrder) queueOrder.add(job.id)
+        _uiState.update { it.copy(currentJobId = job.id, pendingAudio = null, queueOrder = queueOrder.toList()) }
+    }
+
+    /** 队列调度循环：串行执行 QUEUED 任务；队列暂停时只等待不领取。 */
+    private fun ensureScheduler() {
+        if (schedulerStarted) return
+        schedulerStarted = true
+        viewModelScope.launch {
+            while (true) {
+                if (_uiState.value.queuePaused) {
+                    delay(200)
+                    continue
+                }
+                val jobsNow = repository.jobs.value
+                val byId = jobsNow.associateBy { it.id }
+                // 清理已不存在 / 已非排队态的条目
+                val before = queueOrder.size
+                queueOrder.retainAll { byId[it]?.status == JobStatus.QUEUED }
+                if (queueOrder.size != before || _uiState.value.queueOrder != queueOrder) {
+                    _uiState.update { it.copy(queueOrder = queueOrder.toList()) }
+                }
+                val next = queueOrder.firstOrNull { byId[it]?.status == JobStatus.QUEUED }
+                if (next == null) {
+                    delay(200)
+                    continue
+                }
+                queueOrder.remove(next)
+                _uiState.update { it.copy(queueOrder = queueOrder.toList()) }
+                val latch = CompletableDeferred<Unit>()
+                runningJobs[next] = viewModelScope.launch {
+                    try { runJob(next) } finally { latch.complete(Unit) }
+                }
+                latch.await()
+            }
+        }
     }
 
     private suspend fun runJob(id: String) {
-        var entered = false
         try {
-            heavyJobLock.withLock {
-                entered = true
-                runJobLocked(id)
-            }
+            runJobLocked(id)
         } catch (e: CancellationException) {
-            // 还在排队（尚未拿到锁）时被取消：withLock 不会进入区块，这里补记 CANCELED，
-            // 否则任务会永远停在 QUEUED，界面卡在「处理中」遮罩上。
-            if (!entered) {
-                repository.update(id) {
-                    if (it.isActive) it.copy(status = JobStatus.CANCELED, stage = "已取消") else it
-                }
-                runCatching { PlatformKeepAlive.stop(false, "已取消") }
+            repository.update(id) {
+                if (it.isActive) it.copy(status = JobStatus.CANCELED, stage = "已取消") else it
             }
+            runCatching { PlatformKeepAlive.stop(false, "已取消") }
             throw e
         } finally {
             runningJobs.remove(id)
         }
+    }
+
+    fun toggleQueuePause() {
+        _uiState.update { it.copy(queuePaused = !it.queuePaused) }
+        notify(if (_uiState.value.queuePaused) "已暂停队列（当前任务跑完后停下）" else "已恢复队列")
+    }
+
+    /** 重排队列：delta = -1 上移（更早执行），+1 下移。 */
+    fun moveQueuedJob(id: String, delta: Int) {
+        val idx = queueOrder.indexOf(id)
+        if (idx < 0) return
+        val to = (idx + delta).coerceIn(0, queueOrder.size - 1)
+        if (to == idx) return
+        queueOrder.removeAt(idx)
+        queueOrder.add(to, id)
+        _uiState.update { it.copy(queueOrder = queueOrder.toList()) }
+        AppHaptics.impact()
     }
 
     private suspend fun runJobLocked(id: String) {
@@ -378,6 +439,7 @@ class MainViewModel : ViewModel() {
             EngineConfig(
                 threads = if (s.threads > 0) s.threads else SeparationEngine.autoThreads(),
                 overlap = s.overlapFraction,
+                computeUnits = s.computeUnits,
             ),
         )
         runningEngines[id] = engine
@@ -400,7 +462,10 @@ class MainViewModel : ViewModel() {
                     liveActivity = live,
                     keepAudio = audio,
                 )
-                PlatformKeepAlive.start(job.audio.displayName, model.displayName)
+                PlatformKeepAlive.start(
+                    if (s.privacyMode) "正在处理音频" else job.audio.displayName,
+                    if (s.privacyMode) "" else model.displayName,
+                )
             }
         }
         try {
@@ -438,9 +503,10 @@ class MainViewModel : ViewModel() {
             repository.update(id) {
                 it.copy(status = JobStatus.DONE, stems = result.stems, progress = 1f, stage = "完成")
             }
-            endKeepAlive(true, job.audio.displayName)
+            endKeepAlive(true, if (s.privacyMode) "分轨已生成" else job.audio.displayName)
             AppHaptics.notify(HapticNotify.SUCCESS)
             notify("分离完成：${job.audio.displayName}")
+            autoExportIfEnabled(id, s)
         } catch (e: CancellationException) {
             repository.update(id) { it.copy(status = JobStatus.CANCELED, stage = "已取消") }
             endKeepAlive(false, "已取消")
@@ -461,6 +527,105 @@ class MainViewModel : ViewModel() {
         }
     }
 
+    // ── 完成后自动导出到文件夹 ──────────────────────────────
+    private suspend fun autoExportIfEnabled(jobId: String, s: AppSettings) {
+        if (!s.autoExport) return
+        if (!PlatformAutoExport.isSupported() || !PlatformAutoExport.hasFolder()) return
+        val job = repository.jobs.value.firstOrNull { it.id == jobId } ?: return
+        val stems = job.stems
+        if (stems.isEmpty()) return
+        val out = runCatching { withContext(Dispatchers.IO) { writeAutoExport(job, stems, s) } }.getOrDefault(false)
+        if (out) {
+            notify("已自动导出到「${PlatformAutoExport.folderName()}」")
+        } else {
+            notify("自动导出失败，可在结果页手动导出")
+        }
+    }
+
+    private suspend fun writeAutoExport(job: SeparationJob, stems: List<StemResult>, s: AppSettings): Boolean {
+        val base = safeExportName(job.audio.displayName.substringBeforeLast('.'))
+        val tmpDir = PlatformPaths.cacheDir() + "/autoexport/${job.id}"
+        PlatformFs.mkdirs(tmpDir)
+        val paths = mutableListOf<String>()
+        val names = mutableListOf<String>()
+        try {
+            stems.forEachIndexed { i, stem ->
+                val rawLabel = stem.label.ifBlank {
+                    when (i) {
+                        0 -> "人声"
+                        1 -> "伴奏"
+                        else -> "轨${i + 1}"
+                    }
+                }
+                val baseName = if (s.exportNameOrder == 0) "${base}_$rawLabel" else "${rawLabel}_$base"
+                var path = stem.filePath
+                var fname = "$baseName.wav"
+                if (s.exportFormat == 1) {
+                    val m4a = "$tmpDir/$baseName.m4a"
+                    if (PlatformTranscode.toM4A(stem.filePath, m4a) && PlatformFs.exists(m4a)) {
+                        path = m4a
+                        fname = "$baseName.m4a"
+                    }
+                }
+                paths.add(path)
+                names.add(fname)
+            }
+            return PlatformAutoExport.exportFiles(paths, names)
+        } finally {
+            runCatching { PlatformFs.deleteRecursive(tmpDir) }
+        }
+    }
+
+    private fun safeExportName(raw: String): String {
+        val cleaned = raw.map { ch ->
+            if (ch.isLetterOrDigit() || ch == '-' || ch == '_' || ch == ' ' || ch == '(' || ch == ')') ch else '_'
+        }.joinToString("").trim().trim('.').ifEmpty { "audio" }
+        return cleaned.take(60)
+    }
+
+    fun pickExportFolder() {
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { PlatformAutoExport.pickFolder() }.getOrDefault(false)
+            }
+            if (ok) {
+                settingsStore.setAutoExport(true)
+                val name = runCatching { PlatformAutoExport.folderName() }.getOrDefault("")
+                _uiState.update { it.copy(autoExportFolder = name) }
+                notify("已设置自动导出文件夹：$name")
+            } else {
+                notify("未选择文件夹")
+            }
+        }
+    }
+
+    fun clearExportFolder() {
+        runCatching { PlatformAutoExport.clearFolder() }
+        settingsStore.setAutoExport(false)
+        _uiState.update { it.copy(autoExportFolder = "") }
+        notify("已清除自动导出文件夹")
+    }
+
+    /** 自动导出开关：打开但没有选过文件夹时，直接弹出选择器。 */
+    fun setAutoExport(enabled: Boolean) {
+        if (!enabled) {
+            settingsStore.setAutoExport(false)
+            return
+        }
+        val has = runCatching { PlatformAutoExport.hasFolder() }.getOrDefault(false)
+        if (!has) {
+            pickExportFolder()
+        } else {
+            settingsStore.setAutoExport(true)
+            _uiState.update { it.copy(autoExportFolder = runCatching { PlatformAutoExport.folderName() }.getOrDefault("")) }
+        }
+    }
+
+    fun setPrivacyMode(enabled: Boolean) = settingsStore.setPrivacyMode(enabled)
+    fun setPerfMode(mode: Int) = settingsStore.setPerfMode(mode)
+    fun setExportFormat(fmt: Int) = settingsStore.setExportFormat(fmt)
+    fun setExportNameOrder(order: Int) = settingsStore.setExportNameOrder(order)
+
     fun cancelCurrent() {
         // 优先取消当前打开的任务；若从通知栏/灵动岛点「取消」时界面已不在该任务上，则取消排队/处理中的那个
         val id = _uiState.value.currentJobId ?: _uiState.value.jobs
@@ -468,6 +633,16 @@ class MainViewModel : ViewModel() {
             ?: return
         // 先让引擎中止底层推理（iOS: 取消 Swift Task；SourceSeparator 在块边界 checkCancellation），再取消协程
         runCatching { runningEngines[id]?.cancel() }
+        val job = repository.jobs.value.firstOrNull { it.id == id }
+        if (job?.status == JobStatus.QUEUED) {
+            // 排队中的任务还没有协程：直接出队并标记取消
+            queueOrder.remove(id)
+            repository.update(id) { it.copy(status = JobStatus.CANCELED, stage = "已取消") }
+            runCatching { PlatformKeepAlive.stop(false, "已取消") }
+            _uiState.update { it.copy(queueOrder = queueOrder.toList()) }
+            notify("已取消：${job.audio.displayName}")
+            return
+        }
         runningJobs[id]?.cancel()
     }
 
@@ -476,6 +651,8 @@ class MainViewModel : ViewModel() {
     }
 
     fun deleteJob(id: String) {
+        queueOrder.remove(id)
+        _uiState.update { it.copy(queueOrder = queueOrder.toList()) }
         runningJobs[id]?.cancel()
         val job = repository.jobs.value.firstOrNull { it.id == id } ?: return
         repository.remove(id)

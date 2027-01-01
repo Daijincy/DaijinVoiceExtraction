@@ -25,7 +25,23 @@ data class AppSettings(
     val liveActivity: Boolean = true,
     /** iOS：使用后台音频通道保活（静音循环；关闭则切后台时推理会被系统挂起） */
     val backgroundAudio: Boolean = true,
+    /** 隐私模式：后台通知 / 灵动岛 / 锁屏只显示「正在处理音频」，不露文件名 */
+    val privacyMode: Boolean = false,
+    /** iOS 性能档位：0 省电（CPU+神经引擎） / 1 均衡（全部单元） / 2 极致（全部单元+更积极） */
+    val perfMode: Int = 1,
+    /** 导出格式：0 WAV 无损 / 1 M4A（AAC 256k） */
+    val exportFormat: Int = 0,
+    /** 导出文件名顺序：0 歌名_轨名 / 1 轨名_歌名 */
+    val exportNameOrder: Int = 0,
+    /** 分离完成后自动导出到选定文件夹（iOS） */
+    val autoExport: Boolean = false,
 ) {
+    /** Core ML computeUnits 字符串（对应 Swift 侧映射） */
+    val computeUnits: String
+        get() = when (perfMode) {
+            0 -> "cpuAndNeuralEngine"
+            else -> "all"
+        }
     val overlapFraction: Float
         get() = when (overlapLevel) {
             0 -> 0.125f
@@ -52,6 +68,11 @@ class SettingsStore {
             floatingBubble = prefs.getBoolean("floating_bubble", false),
             liveActivity = prefs.getBoolean("live_activity", true),
             backgroundAudio = prefs.getBoolean("background_audio", true),
+            privacyMode = prefs.getBoolean("privacy_mode", false),
+            perfMode = prefs.getInt("perf_mode", 1),
+            exportFormat = prefs.getInt("export_format", 0),
+            exportNameOrder = prefs.getInt("export_name_order", 0),
+            autoExport = prefs.getBoolean("auto_export", false),
         ),
     )
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
@@ -105,6 +126,31 @@ class SettingsStore {
     fun setBackgroundAudio(enabled: Boolean) {
         prefs.edit { putBoolean("background_audio", enabled) }
         _settings.value = _settings.value.copy(backgroundAudio = enabled)
+    }
+
+    fun setPrivacyMode(enabled: Boolean) {
+        prefs.edit { putBoolean("privacy_mode", enabled) }
+        _settings.value = _settings.value.copy(privacyMode = enabled)
+    }
+
+    fun setPerfMode(mode: Int) {
+        prefs.edit { putInt("perf_mode", mode) }
+        _settings.value = _settings.value.copy(perfMode = mode)
+    }
+
+    fun setExportFormat(fmt: Int) {
+        prefs.edit { putInt("export_format", fmt) }
+        _settings.value = _settings.value.copy(exportFormat = fmt)
+    }
+
+    fun setExportNameOrder(order: Int) {
+        prefs.edit { putInt("export_name_order", order) }
+        _settings.value = _settings.value.copy(exportNameOrder = order)
+    }
+
+    fun setAutoExport(enabled: Boolean) {
+        prefs.edit { putBoolean("auto_export", enabled) }
+        _settings.value = _settings.value.copy(autoExport = enabled)
     }
 
     fun setThreads(n: Int) {

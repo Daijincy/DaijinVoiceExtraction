@@ -14,6 +14,8 @@ data class EngineConfig(
     val threads: Int = 0,
     /** 块间重叠率 0~1 */
     val overlap: Float = 0.125f,
+    /** iOS Core ML 计算单元：all / cpuAndNeuralEngine / cpuOnly（Android 忽略） */
+    val computeUnits: String = "all",
 )
 
 /**

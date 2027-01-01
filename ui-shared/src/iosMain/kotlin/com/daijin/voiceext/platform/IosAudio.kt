@@ -15,6 +15,14 @@ import platform.UIKit.UIApplicationDidEnterBackgroundNotification
 import platform.darwin.NSObject
 
 actual object PlatformAudio {
+    /** 波形峰值：Swift 桥按 bucket 抽取绝对值峰值（CSV 字符串）；桥未注册时返回空表。 */
+    actual suspend fun waveformPeaks(path: String, buckets: Int): List<Float> =
+        withContext(Dispatchers.Default) {
+            val engine = DaijinIosNative.engine ?: return@withContext emptyList()
+            val csv = runCatching { engine.waveformPeaks(path, buckets.coerceIn(16, 600)) }.getOrDefault("")
+            if (csv.isEmpty()) emptyList() else csv.split(',').mapNotNull { it.trim().toFloatOrNull() }
+        }
+
     /** 时长由 Swift 桥（AVAudioFile / AVAudioPlayer）读取；桥未注册时返回 0。 */
     actual suspend fun durationSec(path: String): Float = withContext(Dispatchers.Default) {
         val engine = DaijinIosNative.engine ?: return@withContext 0f
@@ -96,6 +104,10 @@ actual class PlatformPlayer actual constructor() {
     actual fun durationMs(): Int {
         val p = player ?: return 0
         return runCatching { (p.duration * 1000.0).toInt() }.getOrDefault(0)
+    }
+
+    actual fun setVolume(volume: Float) {
+        runCatching { player?.volume = volume.coerceIn(0f, 1f) }
     }
 }
 

@@ -24,6 +24,8 @@ class DaijinMdxRequest(
     val trimStartSec: Float,
     val trimEndSec: Float,
     val threads: Int,
+    /** Core ML 计算单元：all / cpuAndNeuralEngine / cpuOnly */
+    val computeUnits: String = "all",
 )
 
 /** 推理进度回调（Swift 从后台线程调用）。progress ∈ 0..1。 */
@@ -56,6 +58,19 @@ interface DaijinIosNativeEngine {
     fun audioDuration(path: String): Double
     /** 清掉编译产物缓存（移除/重新下载模型时调用）。 */
     fun clearCompiledModels()
+    /** 波形峰值：返回逗号分隔的 0..1 浮点串（按 bucket 取绝对值峰值），失败返回空串。 */
+    fun waveformPeaks(path: String, buckets: Int): String
+    /** 分轨转码为 M4A（AAC 256k），成功返回 true。 */
+    fun transcodeToM4A(sourcePath: String, destPath: String): Boolean
+}
+
+/** Swift 侧「完成后自动导出到文件夹」桥：系统文件夹选择 + security-scoped bookmark 持久化。 */
+interface DaijinIosAutoExportBridge {
+    fun pickFolder(): Boolean
+    fun hasFolder(): Boolean
+    fun folderName(): String
+    fun clearFolder()
+    fun exportFiles(paths: List<String>, names: List<String>): Boolean
 }
 
 /** Swift 侧触感桥（UIImpactFeedbackGenerator / UINotificationFeedbackGenerator）。 */
@@ -90,6 +105,7 @@ object DaijinIosNative {
     var haptics: DaijinIosHaptics? = null
     var downloader: DaijinIosDownloader? = null
     var keepAlive: DaijinIosKeepAliveBridge? = null
+    var autoExport: DaijinIosAutoExportBridge? = null
 }
 
 // ── SeparationEngine 的 iOS 实现（Core ML 原生推理，仅 MDX 两轨）────────────────────────────────
@@ -130,6 +146,7 @@ class IosMdxEngine(
             trimStartSec = job.audio.trimStartSec,
             trimEndSec = job.audio.trimEndSec,
             threads = config.threads,
+            computeUnits = config.computeUnits,
         )
         val startedAt = PlatformClock.elapsedRealtimeMs()
         val outcome = engine.separateMdx(

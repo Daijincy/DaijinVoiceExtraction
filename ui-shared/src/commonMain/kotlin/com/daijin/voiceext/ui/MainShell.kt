@@ -224,6 +224,10 @@ fun MainShell(viewModel: MainViewModel = viewModel { MainViewModel() }) {
                                 onDeleteJob = viewModel::deleteJob,
                                 onOpenSettings = viewModel::openSettings,
                                 reselectTick = uiState.reselectTick,
+                                queueOrder = uiState.queueOrder,
+                                queuePaused = uiState.queuePaused,
+                                onToggleQueuePause = viewModel::toggleQueuePause,
+                                onMoveQueued = viewModel::moveQueuedJob,
                                 modifier = Modifier.padding(bottom = 96.dp),
                             )
                         }
@@ -295,6 +299,14 @@ fun MainShell(viewModel: MainViewModel = viewModel { MainViewModel() }) {
                             onFloatingBubble = viewModel::setFloatingBubble,
                             onLiveActivity = viewModel::setLiveActivity,
                             onBackgroundAudio = viewModel::setBackgroundAudio,
+                            onPrivacyMode = viewModel::setPrivacyMode,
+                            onPerfMode = viewModel::setPerfMode,
+                            onExportFormat = viewModel::setExportFormat,
+                            onExportNameOrder = viewModel::setExportNameOrder,
+                            onAutoExport = viewModel::setAutoExport,
+                            autoExportFolder = uiState.autoExportFolder,
+                            onPickExportFolder = viewModel::pickExportFolder,
+                            onClearExportFolder = viewModel::clearExportFolder,
                             floatingPermissionGranted = com.daijin.voiceext.platform.PlatformKeepAlive.hasFloatingPermission(),
                             onRequestFloatingPermission = { com.daijin.voiceext.platform.PlatformKeepAlive.requestFloatingPermission() },
                             onClearCache = viewModel::clearCache,
@@ -337,6 +349,8 @@ fun MainShell(viewModel: MainViewModel = viewModel { MainViewModel() }) {
                                 onBack = viewModel::clearCurrent,
                                 onExported = viewModel::notifyExportResult,
                                 onRenameStem = { key, label -> viewModel.renameStem(job.id, key, label) },
+                                exportFormat = settings.exportFormat,
+                                exportNameOrder = settings.exportNameOrder,
                             )
                         }
                     }

@@ -128,3 +128,19 @@ CI：push 到 `main` 或 `ios-port` 会触发 `.github/workflows/ios.yml`，产�
   - `DaijinKeepAliveBridge.swift`：ActivityKit 启动/节流更新/结束实时活动；后台音频保活（`AVAudioSession.playback + mixWithOthers` + 循环 1 秒静音 WAV，配合 `UIBackgroundModes: audio`），让退到后台/锁屏后分离继续；完成时在后台发本地通知；`NSSupportsLiveActivities`、`NSSupportsLiveActivitiesFrequentUpdates`、URL Scheme `daijinvoice` 已写入 `project.yml`。
   - 设置页新增「后台与进度」：后台保活（总开关）、灵动岛/实时活动、后台音频保活（iOS）或悬浮窗进度球 + 授权入口（Android）。
 - **UI**：处理中页面在开启保活时提示「切到后台仍会继续 / 灵动岛显示进度」；模型页下载中显示取消按钮。
+
+## 第三轮：iOS 体验优化与创新点（S/A/B 清单落地）
+
+> 说明：本轮仅 iOS 为目标（Android 只补契约桩，保证公共代码可编译）。仍受本机环境限制（Linux / 无 Xcode / 无 Gradle 缓存），**未做真机或 CI 编译验证**，全部改动为静态自检后提交。
+
+### S 级
+1. **结果页同轴波形 + A/B 对比试听**：`ResultScreen` 新增「对比试听」卡片。Swift 桥 `DaijinEngineBridge.waveformPeaks(path:buckets:)` 用 `AVAudioFile` 流式抽 180 个峰值（按最大峰值归一化 0..1，CSV 字符串回传避免 K/N 数组桥接问题），Kotlin 侧 `PlatformAudio.waveformPeaks` 解析后由 Canvas 画两条共用播放头的波形（人声 / 伴奏）。A/B 模式：`仅人声 / 仅伴奏 / 混合`，混合模式双 `AVAudioPlayer` 同步起播，支持点波形 seek；`PlatformPlayer.setVolume` 为混音台预留（Android `MediaPlayer.setVolume` 已实现）。
+2. **后台完成后自动落盘到用户文件夹**：新增 Swift 桥 `DaijinAutoExportBridge`（`UIDocumentPicker` 选文件夹 → `bookmarkData` 存 `UserDefaults` → 导出时 `startAccessingSecurityScopedResource` 拷贝），Kotlin 契约 `PlatformAutoExport`。`MainViewModel.runJobLocked` 在 DONE 后自动按设置（格式 / 文件名顺序）把分轨拷入目录并 toast 提示；设置页新增「完成后自动导出」分区（开关 + 选择/更换/清除文件夹）。
+3. **可见批量队列**：`MainViewModel` 用显式 `queueOrder` + 调度循环替代 `Mutex` 排队；首页新增 `QueueBar`（排队数量、暂停/继续）与排队任务的「上移/下移」重排按钮、队列位次文案；取消排队任务直接出队并标 CANCELED，删除任务同步出队。
+4. **导出格式 / 文件名预设**：设置页可选 `WAV` / `M4A（AAC 256k）` 与 `歌名_轨名` / `轨名_歌名`；结果页导出与自动导出统一走该预设（M4A 用 `AVAssetExportSession(presetAppleM4A)` 实时转码到缓存临时文件再交给系统导出器；无 FLAC/MP3 编码能力，Android 侧保持 WAV）。
+
+### A / B 级
+5. **性能档位（Core ML computeUnits）**：`EngineConfig` 新增 `computeUnits`，设置页 iOS 分区新增「省电 / 均衡 / 极致」三档（映射 `.cpuAndNeuralEngine` / `.all` / `.all`，Swift `MLComputeUnits`），传入 `DaijinMdxRequest`。
+6. **隐私模式**：iOS 设置新增隐私开关；开启后后台保活 / 灵动岛 / 本地通知的标题固定为「正在处理音频」，副标题与结束文案不露文件名。
+7. **视频抽音轨回退**：Swift `run()` 中新增 `extractAudioIfVideo`，mp4/mov/m4v 等先用 `AVAssetExportSession(AppleM4A)` 抽成 `extracted.m4a` 再进统一裁剪/解码链路；无音轨视频直接报错。
+8. **Linux 侧未实现或需服务端/签名的项**（如实说明）：Live Activity 远程推送（`.token` + 服务端）、锁屏/桌面小组件（需 App Group）、chunk 级断点续跑、外接/桌面协同、多语言 OOBE 分文件——本轮未做，留待后续。
