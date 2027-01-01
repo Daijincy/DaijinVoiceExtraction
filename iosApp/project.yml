@@ -67,6 +67,7 @@ targets:
           - "-framework"
           - "NexioShared"
           - "-lnexio_native"
+          - "-lsqlite3"
           - "-ObjC"
         OTHER_LINKER_FLAGS: "$(inherited) -ObjC"
         SWIFT_OBJC_BRIDGING_HEADER: ""

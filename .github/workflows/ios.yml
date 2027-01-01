@@ -28,6 +28,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Kotlin 2.4 / Compose 1.12 的平台库按 iOS 26 SDK 编译，Xcode 16（iOS 18.5 SDK）缺
+      # UICornerConfiguration / UICornerRadius 符号会导致链接失败：优先选 runner 上最新的 Xcode。
+      - name: Select latest Xcode
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          ls -d /Applications/Xcode*.app || true
+          LATEST="$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1 || true)"
+          if [ -n "$LATEST" ] && [ -d "$LATEST/Contents/Developer" ]; then
+            sudo xcode-select -s "$LATEST/Contents/Developer"
+            echo "DEVELOPER_DIR=$LATEST/Contents/Developer" >> "$GITHUB_ENV"
+          fi
+          xcodebuild -version
+
       # SoftGlass / NexioUI 的 JitPack 制品只有 android+jvm（JitPack 构建机是 Linux，编不了 iOS）；
       # 因此云端构建时按版本 tag 拉源码到 ../，让 settings.gradle.kts 的 includeLocalBuild 走复合构建，编出真 iOS 变体。
       - name: Checkout iOS-capable SoftGlass & NexioUI sources
